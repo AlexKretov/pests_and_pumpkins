@@ -1,0 +1,3918 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Тыквы и гусеницы — оборона поля</title>
+<style>  :root {
+    --bg: #1c2416;
+    --panel: #2a3320;
+    --panel-2: #333d26;
+    --border: #4a5636;
+    --text: #eef3e2;
+    --muted: #a9b69a;
+    --accent: #f2a53a;
+    --accent-2: #ffd54a;
+    --green: #8dff8d;
+    --red: #ff6b5a;
+    --blue: #8fd3ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: radial-gradient(1200px 700px at 50% 0%, #2c3a22 0%, var(--bg) 70%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    overflow: hidden;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  #app {
+    display: flex; flex-direction: column;
+    height: 100dvh; width: 100%;
+    padding: 8px; gap: 8px;
+    max-width: 1500px; margin: 0 auto;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 6px 10px;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+    flex: 0 0 auto;
+  }
+  .hud-title {
+    font-weight: 800; font-size: 16px; letter-spacing: 0.2px;
+    margin-right: 4px; white-space: nowrap;
+  }
+  .hud-title .t-pump { color: var(--accent); }
+  .hud-title .t-cat { color: #9be76a; }
+  .hud-stat {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(0,0,0,0.22);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 9px;
+    padding: 4px 10px; font-size: 14px; white-space: nowrap;
+  }
+  .hud-stat .ico { font-size: 15px; }
+  .hud-stat b { font-variant-numeric: tabular-nums; }
+  .hud-stat.danger { border-color: var(--red); background: rgba(255,80,60,0.18); }
+  .hud-stat.danger b { color: #ffb3a8; }
+  .hud-timer { color: var(--muted); font-size: 12px; }
+  .hud-spacer { flex: 1 1 auto; min-width: 4px; }
+  .hud-buttons { display: flex; gap: 6px; }
+  .hud-btn {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 9px;
+    padding: 6px 12px; font-size: 14px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
+    transition: background .12s, transform .08s;
+  }
+  .hud-btn:hover { background: #3f4b2e; }
+  .hud-btn:active { transform: scale(0.96); }
+  .hud-btn.icon { padding: 6px 10px; }
+
+  /* ---------- Основная зона ---------- */
+  #main {
+    display: flex; gap: 8px; flex: 1 1 auto; min-height: 0;
+    align-items: stretch;
+  }
+  #stage {
+    position: relative; flex: 1 1 auto; min-width: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100%; height: auto;
+    max-width: 100%; max-height: 100%;
+    aspect-ratio: 1024 / 640;
+    object-fit: contain;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    cursor: crosshair;
+    touch-action: none;
+    background: #7cb45a;
+  }
+
+  /* ---------- Панель магазина ---------- */
+  #shop {
+    flex: 0 0 222px; width: 222px;
+    display: flex; flex-direction: column; gap: 6px;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px;
+    overflow-y: auto;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  }
+  .shop-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); font-weight: 800; margin: 2px 2px 0;
+  }
+  .shop-btn {
+    position: relative;
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; text-align: left;
+    background: rgba(0,0,0,0.25);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 8px 8px 8px;
+    cursor: pointer;
+    transition: background .12s, border-color .12s, transform .08s;
+    font-family: inherit;
+  }
+  .shop-btn:hover { background: rgba(255,255,255,0.07); border-color: #6b7c4f; }
+  .shop-btn:active { transform: scale(0.98); }
+  .shop-btn.active { background: rgba(242,165,58,0.22); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .shop-btn.disabled { opacity: 0.55; }
+  .shop-btn .s-ico {
+    width: 38px; height: 38px; flex: 0 0 38px;
+    border-radius: 8px; background: rgba(255,255,255,0.06);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+  .shop-btn .s-body { flex: 1 1 auto; min-width: 0; }
+  .shop-btn .s-name { font-weight: 800; font-size: 14px; line-height: 1.15; }
+  .shop-btn .s-price { font-size: 12.5px; color: var(--accent-2); font-weight: 700; margin-top: 2px; }
+  .shop-btn .s-price.free { color: var(--green); }
+  .shop-btn .s-key {
+    position: absolute; top: 4px; right: 5px;
+    font-size: 10px; font-weight: 800; color: var(--muted);
+    background: rgba(0,0,0,0.35); border-radius: 5px; padding: 1px 5px;
+    border: 1px solid rgba(255,255,255,0.09);
+  }
+  .shop-btn .s-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .shop-sep { height: 1px; background: var(--border); margin: 2px 0; }
+
+  /* ---------- Панель выбранной постройки ---------- */
+  #inspect {
+    background: rgba(0,0,0,0.28);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 8px;
+    margin-top: 2px;
+  }
+  #inspect.hidden { display: none; }
+  .inspect-title { font-weight: 800; font-size: 14px; color: var(--accent-2); margin-bottom: 3px; }
+  .inspect-desc { font-size: 12px; color: var(--muted); line-height: 1.35; margin-bottom: 6px; }
+  .stat-row {
+    display: flex; justify-content: space-between; gap: 8px;
+    font-size: 12.5px; padding: 2px 0;
+    border-bottom: 1px dashed rgba(255,255,255,0.08);
+  }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-row span { color: var(--muted); }
+  .stat-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+  #inspectActions { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+  .inspect-max { font-size: 12px; color: var(--green); text-align: center; padding: 3px 0; font-weight: 700; }
+
+  .btn {
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 13px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+    transition: background .12s, transform .08s;
+  }
+  .btn:hover { background: #3f4b2e; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn.primary { background: #3e6b2f; border-color: #66a04c; }
+  .btn.primary:hover { background: #4a7d38; }
+  .btn.danger-ghost { background: transparent; border-color: #7a4038; color: #ffb3a8; }
+  .btn.danger-ghost:hover { background: rgba(255,90,70,0.15); }
+  .btn.big { padding: 12px 22px; font-size: 16px; border-radius: 10px; }
+
+  /* ---------- Тултип ---------- */
+  #tooltip {
+    position: fixed; z-index: 50;
+    max-width: 280px;
+    background: rgba(18, 22, 12, 0.96);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 12.5px; line-height: 1.4;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    pointer-events: none;
+  }
+  #tooltip.hidden { display: none; }
+
+  /* ---------- Тосты ---------- */
+  #toasts {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: none; z-index: 20;
+    width: min(90%, 620px);
+  }
+  .toast {
+    background: rgba(18, 22, 12, 0.9);
+    color: var(--accent-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 14px;
+    font-size: 13px; font-weight: 700;
+    text-align: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    transition: opacity .4s, transform .4s;
+    animation: toastIn .18s ease-out;
+  }
+  .toast.fade { opacity: 0; transform: translateY(-6px); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-8px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+  /* ---------- Оверлеи ---------- */
+  .overlay {
+    position: absolute; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 14, 8, 0.72);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    border-radius: 12px;
+    padding: 12px;
+    overflow-y: auto;
+  }
+  .overlay.hidden { display: none; }
+  .panel {
+    width: min(560px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    background: linear-gradient(180deg, #303b24, #242d1b);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 20px 22px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    text-align: center;
+  }
+  .panel h1 {
+    margin: 0 0 6px; font-size: clamp(22px, 3.6vw, 30px); line-height: 1.1;
+  }
+  .panel h1 .t-pump { color: var(--accent); }
+  .panel h1 .t-cat { color: #9be76a; }
+  .panel .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+  .howto {
+    text-align: left;
+    background: rgba(0,0,0,0.25);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+    padding: 10px 12px 10px 28px;
+    margin: 0 0 16px;
+    font-size: 13.5px; line-height: 1.55;
+    color: #dfe8d2;
+  }
+  .howto li { margin-bottom: 4px; }
+  .howto li:last-child { margin-bottom: 0; }
+  .howto b { color: var(--accent-2); }
+  .end-title { margin: 0 0 6px; font-size: clamp(26px, 4.2vw, 36px); }
+  .end-title.win { color: #a8f08a; }
+  .end-title.lose { color: #ff8a7a; }
+  #endStats { margin: 12px 0 18px; text-align: left; background: rgba(0,0,0,0.25); border-radius: 10px; padding: 8px 12px; border: 1px solid rgba(255,255,255,0.07); }
+  #endStats .stat-row { font-size: 14px; padding: 4px 0; }
+  .panel .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  kbd {
+    display: inline-block; background: rgba(0,0,0,0.4); border: 1px solid var(--border);
+    border-bottom-width: 2px; border-radius: 5px; padding: 0 5px;
+    font-family: inherit; font-size: 0.9em; font-weight: 700;
+  }
+
+  /* ---------- Адаптив ---------- */
+  @media (max-width: 900px) {
+    #main { flex-direction: column; }
+    #shop {
+      flex: 0 0 auto; width: 100%; flex-direction: row; flex-wrap: nowrap;
+      overflow-x: auto; overflow-y: visible; padding: 6px;
+      align-items: stretch;
+    }
+    .shop-title, .shop-sep { display: none; }
+    .shop-btn { flex: 1 0 132px; min-width: 132px; padding: 6px; gap: 6px; }
+    .shop-btn .s-ico { width: 30px; height: 30px; flex-basis: 30px; font-size: 18px; }
+    .shop-btn .s-name { font-size: 12px; }
+    .shop-btn .s-price { font-size: 11px; }
+    #inspect { flex: 0 0 190px; min-width: 190px; margin-top: 0; }
+    #stage { min-height: 0; }
+    #gameCanvas { max-height: 62dvh; width: auto; max-width: 100%; }
+  }
+  @media (max-width: 620px) {
+    #app { padding: 4px; gap: 4px; }
+    #hud { padding: 4px 6px; gap: 4px; border-radius: 9px; }
+    .hud-title { display: none; }
+    .hud-stat { padding: 3px 6px; font-size: 12px; }
+    .hud-btn { padding: 5px 8px; font-size: 12px; }
+    .hud-timer { display: none; }
+    #gameCanvas { max-height: 52dvh; }
+    .panel { padding: 14px; }
+  }
+  @media (max-height: 520px) and (min-width: 901px) {
+    .panel { padding: 12px 16px; }
+    .howto { font-size: 12px; padding: 6px 10px 6px 24px; margin-bottom: 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= HUD ================= -->
+  <header id="hud">
+    <div class="hud-title"><span class="t-pump">🎃</span> Тыквы <span class="t-cat">&amp; гусеницы</span></div>
+
+    <div class="hud-stat" title="Монеты. Трать на пугала, ловушки, семена и улучшения">
+      <span class="ico">🪙</span><b id="hudCoins">0</b>
+    </div>
+    <div class="hud-stat" title="Сколько тыкв украдено из лимита. Если украдут все — поражение">
+      <span class="ico">🥷</span> украдено: <b id="hudStolen">0/10</b>
+    </div>
+    <div class="hud-stat" title="Живые гусеницы на поле / предельный лимит">
+      <span class="ico">🐛</span> <b id="hudAlive">0/60</b>
+    </div>
+    <div class="hud-stat" title="Номер волны из общего числа">
+      <span class="ico">🌊</span> волна: <b id="hudWave">1/8</b>
+      <span class="hud-timer" id="hudWaveTimer"></span>
+    </div>
+
+    <div class="hud-spacer"></div>
+    <div class="hud-buttons">
+      <button class="hud-btn" id="btnHelp" title="Показать правила и обучение">❓</button>
+      <button class="hud-btn icon" id="btnMute" title="Звук вкл/выкл (M)">🔊</button>
+      <button class="hud-btn" id="btnPause" title="Пауза (P / Esc / Пробел)">⏸ Пауза</button>
+      <button class="hud-btn" id="btnRestart" title="Начать партию заново (R)">↻ Рестарт</button>
+    </div>
+  </header>
+
+  <!-- ================= Поле + магазин ================= -->
+  <div id="main">
+    <div id="stage">
+      <canvas id="gameCanvas" width="1024" height="640" aria-label="Игровое поле"></canvas>
+      <div id="toasts"></div>
+
+      <!-- Стартовый экран -->
+      <div class="overlay" id="overlayStart">
+        <div class="panel">
+          <h1><span class="t-pump">🎃</span> Тыквы <span class="t-cat">&amp; гусеницы</span></h1>
+          <div class="subtitle">Оборона тыквенного поля от прожорливых гусениц</div>
+          <ul class="howto">
+            <li>Гусеницы лезут из <b>дупла</b> слева-сверху, хватают ближайшую тыкву и тащат её обратно. Каждая кража делает поток злее: <b>+2 гусеницы</b> и новые «жирные» враги.</li>
+            <li>Не дай украсть <b>10 тыкв</b> и не позволь гусеницам расплодиться. Когда закончатся все <b>8 волн</b> — победа!</li>
+            <li>Клик по <b>спелой оранжевой</b> тыкве — продать её за монеты (или кнопка <b>«Продать спелые»</b>, клавиша 5). Недозрелую продать нельзя.</li>
+            <li>На монеты ставь <b>пугала</b> (1), <b>капканы</b> (2) и <b>сажай тыквы</b> (3). Клик по постройке — улучшение (4), снос и перезарядка.</li>
+            <li><b>Важно:</b> нельзя полностью отрезать гусеницам путь к тыквам — карта не даст поставить постройку, если хоть одна тыква станет недостижимой. Сужать тропы и строить лабиринты — можно!</li>
+          </ul>
+          <button class="btn primary big" id="btnStart">▶ Начать оборону</button>
+          <div class="hint">Горячие клавиши: <kbd>1</kbd>–<kbd>5</kbd> — магазин · <kbd>P</kbd>/<kbd>Esc</kbd> — пауза · <kbd>R</kbd> — рестарт · <kbd>M</kbd> — звук</div>
+        </div>
+      </div>
+
+      <!-- Оверлей паузы -->
+      <div class="overlay hidden" id="overlayPause">
+        <div class="panel">
+          <h1>⏸ Пауза</h1>
+          <div class="subtitle">Гусеницы замерли. Поле ждёт.</div>
+          <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button class="btn primary big" id="btnResume">▶ Продолжить</button>
+            <button class="btn big" id="btnPauseRestart">↻ Заново</button>
+          </div>
+          <div class="hint">Игра также ставится на паузу при переключении вкладки.</div>
+        </div>
+      </div>
+
+      <!-- Экран победы / поражения -->
+      <div class="overlay hidden" id="overlayEnd">
+        <div class="panel">
+          <h1 class="end-title win" id="endTitle">🏆 Победа!</h1>
+          <div class="subtitle" id="endSubtitle"></div>
+          <div id="endStats"></div>
+          <button class="btn primary big" id="btnAgain">↻ Играть заново</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Магазин -->
+    <aside id="shop">
+      <div class="shop-title">Магазин</div>
+
+      <button class="shop-btn" id="btnScarecrow" data-tip>
+        <span class="s-key">1</span>
+        <span class="s-ico">🧟</span>
+        <span class="s-body">
+          <span class="s-name">Пугало</span>
+          <div class="s-price" id="priceScarecrow">22 🪙</div>
+        </span>
+      </button>
+
+      <button class="shop-btn" id="btnTrap" data-tip>
+        <span class="s-key">2</span>
+        <span class="s-ico">⚙️</span>
+        <span class="s-body">
+          <span class="s-name">Ловушка</span>
+          <div class="s-price" id="priceTrap">16 🪙</div>
+        </span>
+      </button>
+
+      <button class="shop-btn" id="btnPumpkin" data-tip>
+        <span class="s-key">3</span>
+        <span class="s-ico">🌱</span>
+        <span class="s-body">
+          <span class="s-name">Посадить тыкву</span>
+          <div class="s-price" id="pricePumpkin">8 🪙</div>
+        </span>
+      </button>
+
+      <div class="shop-sep"></div>
+
+      <button class="shop-btn" id="btnUpgrade" data-tip>
+        <span class="s-key">4</span>
+        <span class="s-ico">⬆️</span>
+        <span class="s-body">
+          <span class="s-name">Улучшить выбранное</span>
+          <div class="s-price" id="priceUpgrade">—</div>
+        </span>
+      </button>
+
+      <button class="shop-btn" id="btnSell" data-tip>
+        <span class="s-key">5</span>
+        <span class="s-ico">💰</span>
+        <span class="s-body">
+          <span class="s-name">Продать спелые</span>
+          <div class="s-sub" id="sellCount">нет спелых</div>
+        </span>
+      </button>
+
+      <!-- Панель выбранной постройки -->
+      <div id="inspect" class="hidden">
+        <div class="inspect-title" id="inspectTitle"></div>
+        <div class="inspect-desc" id="inspectDesc"></div>
+        <div id="inspectStats"></div>
+        <div id="inspectActions"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="tooltip" class="hidden"></div>
+
+<script>
+/* ===== 01_audio.js ===== */
+// ============================================================================
+//  01_audio.js — ЗВУК (WebAudio, синтез «на лету», без внешних файлов)
+//  В браузере без WebAudio (или при выключенном звуке) все функции — пустышки.
+//  Mute-состояние хранится в localStorage (если доступен).
+// ============================================================================
+
+const Sound = (() => {
+  // Хранилище настроек может быть недоступно (file:// в некоторых браузерах) —
+  // это не должно ломать игру, поэтому все обращения обёрнуты в try/catch.
+  const STORE_KEY = 'pests_pumpkins_muted';
+
+  let ctx = null;
+  let master = null;
+  let muted = false;
+  let lastPlay = {}; // антиспам: не даём одному и тому же звуку пищать десятки раз за кадр
+
+  try { muted = localStorage.getItem(STORE_KEY) === '1'; } catch (e) { muted = false; }
+
+  // AudioContext создаётся лениво, по первому жесту пользователя:
+  // иначе браузеры блокируют автозапуск звука и сыплют предупреждениями.
+  function ensure() {
+    if (ctx) return true;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0.22;
+      master.connect(ctx.destination);
+      return true;
+    } catch (e) {
+      ctx = null;
+      return false;
+    }
+  }
+
+  function unlock() {
+    if (!ensure()) return;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* не критично */ } }
+  }
+
+  /**
+   * Базовый «бип»: осциллятор с плавной огибающей.
+   * type — форма волны, f0→f1 — глиссандо частоты, dur — длительность в секундах.
+   */
+  function tone(type, f0, f1, dur, gain, delay) {
+    if (muted || !ensure()) return;
+    try {
+      const t0 = ctx.currentTime + (delay || 0);
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, t0);
+      if (f1 && f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + Math.min(0.015, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(g); g.connect(master);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    } catch (e) { /* звук не критичен для игры */ }
+  }
+
+  // Короткий «шумовой» щелчок (для поимки в капкан / удара).
+  function noise(dur, gain, cutoff) {
+    if (muted || !ensure()) return;
+    try {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len); // затухающий шум
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = cutoff || 1200;
+      const g = ctx.createGain(); g.gain.value = gain;
+      src.connect(filt); filt.connect(g); g.connect(master);
+      src.start();
+    } catch (e) { /* ок */ }
+  }
+
+  // Одинаковые звуки, пришедшие в один кадр, сливаются в один (иначе при 60 гусеницах уши вянут).
+  function throttled(name, minGap) {
+    if (muted || !ensure()) return false;
+    const t = (ctx ? ctx.currentTime : 0);
+    if (lastPlay[name] !== undefined && t - lastPlay[name] < minGap) return false;
+    lastPlay[name] = t;
+    return true;
+  }
+
+  const sounds = {
+    spawn()   { if (throttled('spawn', 0.05)) tone('triangle', 160, 300, 0.14, 0.5); },
+    steal()   { if (!throttled('steal', 0.08)) return; tone('sawtooth', 320, 120, 0.35, 0.55); tone('square', 180, 90, 0.3, 0.25, 0.05); },
+    hit()     { if (throttled('hit', 0.04)) noise(0.05, 0.3, 1800); },
+    die()     { if (throttled('die', 0.05)) tone('square', 220, 60, 0.16, 0.4); },
+    trap()    { if (throttled('trap', 0.06)) { noise(0.12, 0.6, 900); tone('sawtooth', 140, 50, 0.2, 0.5); } },
+    buy()     { if (throttled('buy', 0.05)) { tone('sine', 660, 880, 0.08, 0.5); tone('sine', 880, 1320, 0.1, 0.4, 0.07); } },
+    sell()    { if (throttled('sell', 0.05)) { tone('sine', 880, 660, 0.08, 0.45); tone('sine', 1320, 990, 0.12, 0.35, 0.06); } },
+    upgrade() { if (!throttled('upgrade', 0.05)) return; tone('triangle', 520, 780, 0.09, 0.5); tone('triangle', 780, 1040, 0.14, 0.45, 0.08); },
+    plant()   { if (throttled('plant', 0.05)) tone('sine', 260, 420, 0.1, 0.5); },
+    error()   { if (throttled('error', 0.12)) tone('square', 150, 110, 0.14, 0.35); },
+    wave()    { if (throttled('wave', 0.5)) { tone('sawtooth', 200, 400, 0.15, 0.4); tone('sawtooth', 300, 600, 0.2, 0.35, 0.15); } },
+    grow()    { if (throttled('grow', 0.15)) tone('sine', 500, 700, 0.12, 0.2); },
+    win()     { if (throttled('win', 0.5)) { [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.22, 0.5, i * 0.13)); } },
+    lose()    { if (throttled('lose', 0.5)) { [392, 330, 262, 196].forEach((f, i) => tone('sawtooth', f, f * 0.97, 0.3, 0.4, i * 0.17)); } },
+  };
+
+  return {
+    unlock,
+    play(name) { const fn = sounds[name]; if (fn) fn(); },
+    isMuted() { return muted; },
+    toggleMute() {
+      muted = !muted;
+      try { localStorage.setItem(STORE_KEY, muted ? '1' : '0'); } catch (e) { /* ок */ }
+      return muted;
+    },
+    // Мгновенная остановка всех звуков при рестарте/паузе (сбрасываем антиспам-таймеры).
+    reset() {
+      lastPlay = {};
+      if (ctx && master) { try { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(0.22, ctx.currentTime); } catch (e) { /* ок */ } }
+    },
+  };
+})();
+
+/* ===== 02_core.js ===== */
+// ============================================================================
+//  02_core.js — КОНФИГ, БАЛАНС, УТИЛИТЫ, ПОИСК ПУТИ (BFS)
+// ============================================================================
+
+/** Вся числовая «настройка» игры в одном месте. Меняй здесь — меняется баланс. */
+const CONFIG = {
+  // ---- Сетка и отрисовка ---------------------------------------------------
+  COLS: 16,
+  ROWS: 10,
+  TILE: 64,              // логический размер тайла (px); canvas масштабируется целиком
+  FIXED_DT: 1 / 60,      // шаг симуляции
+  MAX_STEPS_PER_FRAME: 8, // максимум «догоняющих» шагов за кадр (защита от спирали смерти)
+  TAU: Math.PI * 2,
+
+  // Тайлы дерева: слева-сверху, 2 ряда по 2 тайла (2×2). Непроходимы, из них спавн.
+  TREE_TILES: [[0, 0], [1, 0], [0, 1], [1, 1]],
+  HOLE: { col: 1, row: 1 }, // дупло — на углу дерева, ближе к полю
+
+  // ---- Старт партии --------------------------------------------------------
+  START_COINS: 70,
+  START_SCARECROWS: 1,   // запас пугал: первую оборону ставишь бесплатно
+  START_TRAPS: 1,        // ...и один капкан
+  START_PUMPKINS: 7,
+  START_RIPE: 2,         // пара стартовых тыкв уже спелые — есть на что жить
+
+  // ---- Лимиты и условия поражения -----------------------------------------
+  THIEF_LIMIT: 10,       // украдено N тыкв → поражение
+  CATERPILLAR_LIMIT: 60, // живых гусениц больше лимита → поражение
+  THIEVES_FOR_FAT: 3,    // после скольких краж появляются «жирные» гусеницы
+  THIEVES_FOR_SURGE: 2,  // каждая K-я кража → мгновенный «выплёск» гусениц (размножение)
+  SURGE_EXTRA: 2,        // ...и +столько гусениц к каждому следующему спавну (эффект накопительный)
+  MAX_SPAWN_INTERVAL: 0.28,
+
+  // ---- Тыквы --------------------------------------------------------------
+  PUMPKIN: {
+    stages: ['seed', 'small', 'medium', 'ripe'],
+    // длительность стадий (сек): seed→small, small→medium, medium→ripe
+    growTimes: [6, 8, 10],
+    sellPrices: [0, 4, 9, 18],     // сколько дают за тыкву на стадиях 0..3
+    plantCost: 8,                  // посадить семечко
+    startStage: 1,                 // стартовые тыквы начинают со стадии small
+  },
+
+  // ---- Гусеницы ------------------------------------------------------------
+  CAT: {
+    baseHp: 16,
+    hpPerWave: 5,          // +HP каждой гусенице с каждой волной
+    hpPerTheft: 0.8,       // +HP за каждую украденную тыкву (мир становится злее)
+    fatHpMul: 2.6,         // «жирная» гусеница: ×HP
+    fatSpeedMul: 0.8,
+    baseSpeed: 1.7,        // тайлов/сек на пути к тыкве
+    carrySpeedMul: 0.6,    // с тыквой на спине — медленнее
+    slowMul: 0.45,         // множитель скорости под аурой страха
+    radius: 0.26,          // радиус тельца (в долях тайла) — для попаданий
+    stealTime: 0.45,       // сколько секунд «откусывает»/захватывает тыкву (можно успеть убить)
+    repathTime: 1.2,       // если застряла — пересчёт маршрута раз в N сек
+    pathMaxNodes: 300,     // предохранитель BFS
+  },
+  // Конечная последовательность волн. spawnInterval — пауза между гусеницами.
+  // startDelay — сколько секунд ждём перед началом волны (даём игроку передышку).
+  WAVES: [
+    { count: 4,  hpMul: 1.0, speedMul: 1.0,  spawnInterval: 2.4, startDelay: 12, fat: 0 },
+    { count: 6,  hpMul: 1.0, speedMul: 1.0,  spawnInterval: 2.1, startDelay: 14, fat: 0 },
+    { count: 8,  hpMul: 1.1, speedMul: 1.05, spawnInterval: 1.9, startDelay: 14, fat: 1 },
+    { count: 10, hpMul: 1.2, speedMul: 1.1,  spawnInterval: 1.7, startDelay: 14, fat: 1 },
+    { count: 12, hpMul: 1.35, speedMul: 1.12, spawnInterval: 1.6, startDelay: 15, fat: 2 },
+    { count: 15, hpMul: 1.5, speedMul: 1.18, spawnInterval: 1.45, startDelay: 15, fat: 3 },
+    { count: 18, hpMul: 1.7, speedMul: 1.22, spawnInterval: 1.3, startDelay: 15, fat: 4 },
+    { count: 22, hpMul: 1.9, speedMul: 1.28, spawnInterval: 1.15, startDelay: 16, fat: 5 },
+  ],
+
+  // ---- Пугало --------------------------------------------------------------
+  SCARECROW: {
+    cost: 22,
+    // Уровни 1..4: радиус (в тайлах), урон «пугания», период пугания (сек)
+    levels: [
+      { radius: 1.9, damage: 5,  period: 1.4, cost: 0 },
+      { radius: 2.3, damage: 8,  period: 1.25, cost: 24 },
+      { radius: 2.7, damage: 12, period: 1.1, cost: 36 },
+      { radius: 3.1, damage: 17, period: 0.95, cost: 52 },
+    ],
+    fleeTime: 1.4,      // сколько секунд гусеница «в панике» (не может брать тыквы) после пугания
+    maxLevel: 4,
+  },
+
+  // ---- Ловушка-капкан ------------------------------------------------------
+  TRAP: {
+    cost: 16,
+    // Уровни 1..4: урон, ёмкость (срабатываний до перезарядки), перезарядка (сек)
+    levels: [
+      { damage: 26, capacity: 3, reload: 10, cost: 0 },
+      { damage: 40, capacity: 4, reload: 8,  cost: 18 },
+      { damage: 60, capacity: 5, reload: 6,  cost: 28 },
+      { damage: 90, capacity: 7, reload: 4,  cost: 40 },
+    ],
+    stunTime: 1.6,      // обездвиживание при срабатывании
+    reloadCost: 5,      // монеты за досрочную/полную перезарядку
+    maxLevel: 4,
+  },
+
+  // ---- Экономика/прочее ----------------------------------------------------
+  SELL_RIPE_BONUS: 0,   // задел на будущее: бонус за массовую продажу (0 = без бонуса)
+  SHAKE_TIME: 0.25,
+  SHAKE_AMP: 6,
+  FLOAT_TIME: 1.2,
+};
+
+/** Типы тайлов. */
+const TILE = {
+  EMPTY: 'empty',
+  PUMPKIN: 'pumpkin',
+  SCARECROW: 'scarecrow',
+  TRAP: 'trap',
+  TREE: 'tree',
+};
+/** Стадии роста тыквы (индексы совпадают с PUMPKIN.stages). */
+const STAGE = { SEED: 0, SMALL: 1, MEDIUM: 2, RIPE: 3 };
+
+/** Базовые стоимости постройки (с учётом запаса на старте). */
+function buildCost(kind) {
+  if (kind === 'scarecrow') return CONFIG.SCARECROW.cost;
+  if (kind === 'trap') return CONFIG.TRAP.cost;
+  if (kind === 'pumpkin') return CONFIG.PUMPKIN.plantCost;
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+//  Утилиты
+// ---------------------------------------------------------------------------
+const Utils = {
+  clamp(v, a, b) { return v < a ? a : (v > b ? b : v); },
+  lerp(a, b, t) { return a + (b - a) * t; },
+  dist(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); },
+  idx(col, row) { return row * CONFIG.COLS + col; },
+  inBounds(col, row) { return col >= 0 && row >= 0 && col < CONFIG.COLS && row < CONFIG.ROWS; },
+  /** Центр тайла в пикселях логического поля. */
+  tileCenter(col, row) { return { x: (col + 0.5) * CONFIG.TILE, y: (row + 0.5) * CONFIG.TILE }; },
+  /** Детерминированный «шум» по координатам — для вариаций тыкв и травы. */
+  hash(c, r, k) {
+    let h = (c * 374761393 + r * 668265263 + (k || 0) * 2147483647) | 0;
+    h = (h ^ (h >>> 13)) * 1274126177 | 0;
+    h = h ^ (h >>> 16);
+    return ((h >>> 0) % 10000) / 10000;
+  },
+  /** Склонение числительных: plural(5, 'гусеница', 'гусеницы', 'гусениц'). */
+  plural(n, one, few, many) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  },
+};
+
+/** Список 4-х соседей тайла (без выхода за границы). */
+const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+// ---------------------------------------------------------------------------
+//  Поиск пути (BFS по сетке)
+// ---------------------------------------------------------------------------
+/**
+ * Проходимость тайла для гусениц:
+ *  - tree / scarecrow / trap — непроходимы (заняты);
+ *  - pumpkin — проходим ТОЛЬКО если он является целью (canEnterPumpkin);
+ *  - empty — проходим всегда.
+ * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы.
+ */
+function isWalkable(col, row, allowedPumpkinSet) {
+  if (!Utils.inBounds(col, row)) return false;
+  const t = Game.grid[Utils.idx(col, row)];
+  if (t.type === TILE.EMPTY) return true;
+  if (t.type === TILE.PUMPKIN) return allowedPumpkinSet ? allowedPumpkinSet.has(col + ',' + row) : false;
+  return false;
+}
+
+/**
+ * BFS от стартового тайла. Возвращает:
+ *   { dist: Int32Array, prev: Int32Array, order: [] }
+ * dist[i] = число шагов от старта; -1 = недостижимо. prev[i] = откуда пришли.
+ * opts.allowStart  — разрешить стартовать даже с непроходимого тайла (дупло).
+ * opts.pumpkinTargets — множество "c,r" тайлов-тыкв, в которые можно войти (конечные точки).
+ * opts.blockedSet — множество "c,r", которые считаем заблокированными поверх сетки (для симуляции постройки).
+ * opts.stopAtFirstPumpkin — ранний выход: нашли ближайшую тыкву (по BFS-порядку) — стоп.
+ */
+function bfsFrom(startCol, startRow, opts) {
+  opts = opts || {};
+  const W = CONFIG.COLS, H = CONFIG.ROWS, N = W * H;
+  const dist = new Int32Array(N).fill(-1);
+  const prev = new Int32Array(N).fill(-1);
+  const order = [];
+  const blocked = opts.blockedSet || null;
+  const pk = opts.pumpkinTargets || null;
+  const startIdx = startRow * W + startCol;
+  dist[startIdx] = 0;
+  const q = [startIdx];
+  let head = 0;
+  let foundIdx = -1;
+
+  while (head < q.length) {
+    const cur = q[head++];
+    const cc = cur % W, cr = (cur / W) | 0;
+    order.push(cur);
+    // Если это тыква-цель — в неё мы «входим», но дальше НЕ идём (сквозь тыквы нельзя).
+    const key = cc + ',' + cr;
+    if (pk && pk.has(key)) {
+      if (opts.stopAtFirstPumpkin) { foundIdx = cur; break; }
+      continue;
+    }
+    for (let k = 0; k < 4; k++) {
+      const nc = cc + NEIGHBORS[k][0], nr = cr + NEIGHBORS[k][1];
+      if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
+      const ni = nr * W + nc;
+      if (dist[ni] !== -1) continue;
+      const nk = nc + ',' + nr;
+      if (blocked && blocked.has(nk)) continue;
+      if (!isWalkable(nc, nr, pk)) continue;
+      dist[ni] = dist[cur] + 1;
+      prev[ni] = cur;
+      q.push(ni);
+    }
+  }
+  return { dist, prev, order, foundIdx };
+}
+
+/** Восстанавливает путь (список тайлов [c,r]) от prev-массива до targetIdx. */
+function reconstructPath(prev, startIdx, targetIdx) {
+  const W = CONFIG.COLS;
+  const path = [];
+  let cur = targetIdx, guard = 0;
+  while (cur !== -1 && cur !== startIdx && guard++ < 1000) {
+    path.push([cur % W, (cur / W) | 0]);
+    cur = prev[cur];
+  }
+  path.reverse();
+  return path;
+}
+
+/**
+ * Находит кратчайший путь от тайла (sc,sr) до ближайшей доступной тыквы.
+ * Возвращает { path: [[c,r],...], targetIdx (индекс тайла тыквы), targetCol, targetRow }
+ * или null, если дойти не до чего.
+ * Здесь тыквы — допустимые цели (в них можно войти), а пугала/ловушки/дерево — стены.
+ */
+function findPathToNearestPumpkin(sc, sr, gridOverride) {
+  const W = CONFIG.COLS;
+  const pk = new Set();
+  // Цели — только тайлы с тыквой, которые ещё не «заняты» идущей к ним гусеницей смысла нет исключать:
+  // несколько гусениц могут идти к одной тыкве, кто первый — тот и заберёт (остальные перецелятся).
+  for (let r = 0; r < CONFIG.ROWS; r++) {
+    for (let c = 0; c < W; c++) {
+      const t = (gridOverride || Game.grid)[r * W + c];
+      if (t && t.type === TILE.PUMPKIN) pk.add(c + ',' + r);
+    }
+  }
+  if (pk.size === 0) return null;
+  const res = bfsFrom(sc, sr, { pumpkinTargets: pk, stopAtFirstPumpkin: true });
+  if (res.foundIdx === -1) return null;
+  const tc = res.foundIdx % W, tr = (res.foundIdx / W) | 0;
+  const path = reconstructPath(res.prev, sr * W + sc, res.foundIdx);
+  return { path, targetIdx: res.foundIdx, targetCol: tc, targetRow: tr };
+}
+
+/**
+ * Ограничение на застройку: после постановки в тайле (col,row) проверяем,
+ * что КАЖДАЯ тыква на поле всё ещё достижима из дупла.
+ * Если тыкв нет — запрет не действует (гусеницам нечего красть).
+ * Возвращает { ok: boolean, reason: string|null, reachable: number, totalPumpkins: number }.
+ */
+function checkPumpkinReachabilityAfterPlacing(col, row, newType) {
+  const W = CONFIG.COLS;
+  const grid = Game.grid; // ссылка на сетку активной партии
+  const pk = new Set();
+  let total = 0;
+  for (let r = 0; r < CONFIG.ROWS; r++) {
+    for (let c = 0; c < W; c++) {
+      const t = grid[r * W + c];
+      const isPumpkin = t.type === TILE.PUMPKIN || (newType === TILE.PUMPKIN && c === col && r === row);
+      if (isPumpkin) { pk.add(c + ',' + r); total++; }
+    }
+  }
+  if (total === 0) return { ok: true, reason: null, reachable: 0, totalPumpkins: 0 };
+
+  // Симулируем: ставим новый тип в (col,row) и считаем BFS от дупла по «реальной» проходимости,
+  // НО тыквы — конечные достижимые цели (в них входят, но не проходят насквозь).
+  const blockedSet = new Set();
+  if (newType !== TILE.EMPTY && newType !== TILE.PUMPKIN) blockedSet.add(col + ',' + row);
+  // Тайл, который сейчас пустой, но станет тыквой, тоже «блокирует проход сквозь себя» —
+  // это учтено в bfsFrom (тыквы-цели не раскрываются дальше).
+  const res = bfsFrom(CONFIG.HOLE.col, CONFIG.HOLE.row, {
+    pumpkinTargets: pk,
+    blockedSet,
+    stopAtFirstPumpkin: false,
+  });
+  let reachable = 0;
+  for (const key of pk) {
+    const p = key.split(',');
+    if (res.dist[Utils.idx(+p[0], +p[1])] !== -1) reachable++;
+  }
+  if (reachable < total) {
+    return { ok: false, reason: 'Нельзя: гусеницы не смогут добраться до тыквы', reachable, totalPumpkins: total };
+  }
+  return { ok: true, reason: null, reachable, totalPumpkins: total };
+}
+
+/** Достижимы ли ВСЕ текущие тыквы из дупла прямо сейчас (для проверки определений застревания). */
+function allPumpkinsReachable() {
+  return checkPumpkinReachabilityAfterPlacing(-1, -1, TILE.EMPTY).ok;
+}
+
+/* ===== 03_entities.js ===== */
+// ============================================================================
+//  03_entities.js — СУЩНОСТИ: гусеница, всплывающий текст, частица
+//  Вся логика движения/состояний гусеницы живёт здесь; игровые события
+//  (кража, смерть, спавн) она сообщает через методы Game.*.
+// ============================================================================
+
+let __nextCatId = 1;
+
+class Caterpillar {
+  /**
+   * @param {object} opts { wave, hp, speed, fat, spawnX, spawnY }
+   */
+  constructor(opts) {
+    this.id = __nextCatId++;
+    this.fat = !!opts.fat;
+    this.maxHp = Math.max(1, Math.round(opts.hp));
+    this.hp = this.maxHp;
+    this.baseSpeed = opts.speed * (this.fat ? CONFIG.CAT.fatSpeedMul : 1); // тайлов/сек
+
+    // Старт — в дупле (внутри дерева), чуть «выползает» из него по первому движению.
+    this.x = opts.spawnX;
+    this.y = opts.spawnY;
+    this.angle = 0;
+
+    // Цепочка сегментов тела (индекс 0 — голова). Обновляется «догонянием» головы.
+    this.segCount = 7;
+    this.segSpacing = this.fat ? 12.5 : 10;
+    this.bodyR = this.fat ? 14.5 : 11;
+    this.segments = [];
+    for (let i = 0; i < this.segCount; i++) this.segments.push({ x: this.x, y: this.y });
+
+    this.mode = 'seek';       // seek | grab | carry | burrow
+    this.path = [];
+    this.pathIdx = 0;
+    this.targetCol = -1;
+    this.targetRow = -1;
+    this.grabTimer = 0;
+    this.carrying = null;     // { stage, grow, variant }
+
+    this.stun = 0;            // обездвижена (капкан)
+    this.panic = 0;           // визуальный «испуг» после пугания (капелька пота, брови); на движение не влияет
+    this.hitFlash = 0;
+    this.slowMul = 1;         // множитель скорости от ауры страха (ставит Game)
+    this.inFear = false;      // находится ли в ауре пугала
+    this.trailTimer = 0;
+    this.repathTimer = 0;
+    this.pathVersion = -1;    // версия карты, под которую посчитан маршрут
+    this.wobble = Math.random() * 10;
+    this.dead = false;        // помечена на удаление (убита или сбежала)
+    this.removed = false;     // уже удалена из массива (защита от двойной обработки)
+    this.speedAnim = 0;       // фаза «ползания» для анимации лапок/покачивания
+  }
+
+  get col() { return Utils.clamp(Math.floor(this.x / CONFIG.TILE), 0, CONFIG.COLS - 1); }
+  get row() { return Utils.clamp(Math.floor(this.y / CONFIG.TILE), 0, CONFIG.ROWS - 1); }
+
+  // -------------------------------------------------------------------------
+  //  Маршрутизация
+  // -------------------------------------------------------------------------
+
+  /** Строит маршрут к ближайшей тыкве. true — если путь найден. */
+  repathToPumpkin() {
+    const res = findPathToNearestPumpkin(this.col, this.row);
+    this.pathVersion = Game.gridVersion;
+    if (!res || res.path.length === 0) {
+      // До тыкв не добраться: если это из-за «кармана» из построек — уходим в дупло,
+      // прокапываясь под заборами (иначе гусеница зависла бы навсегда).
+      this.beginBurrow(0);
+      return false;
+    }
+    this.path = res.path;
+    this.pathIdx = 0;
+    this.targetCol = res.targetCol;
+    this.targetRow = res.targetRow;
+    // Если гусеница уже стоит на тайле тыквы-цели — сразу переходим к захвату.
+    if (this.path.length === 0) { this.mode = 'grab'; this.grabTimer = CONFIG.CAT.stealTime; }
+    else this.mode = 'seek';
+    return true;
+  }
+
+  /** Строит маршрут к дуплу (для возврата с тыквой). */
+  repathToHole(ignoreTowers) {
+    const res = findPathToHole(this.col, this.row, ignoreTowers);
+    this.pathVersion = Game.gridVersion;
+    if (!res) return false;
+    this.path = res;
+    this.pathIdx = 0;
+    return true;
+  }
+
+  /** Аварийный режим: гусеница «прокапывается» к дуплу сквозь постройки. */
+  beginBurrow() {
+    if (this.mode === 'burrow') return;
+    this.mode = 'burrow';
+    this.repathToHole(true);
+  }
+
+  /** Пересчёт маршрута после изменения карты или потери цели. */
+  revalidatePath() {
+    if (this.mode === 'burrow') {
+      // Если на поле снова появились доступные тыквы (игрок посадил/уронил) — выходим из «прокопки».
+      if (!this.carrying && findPathToNearestPumpkin(this.col, this.row)) { this.repathToPumpkin(); return; }
+      this.repathToHole(true);
+      return;
+    }
+    if (this.mode === 'carry') {
+      // Проверяем, не перекрыл ли игрок следующий узел возврата.
+      const nextBlocked = this.pathIdx < this.path.length && !this.isNodePassable(this.path[this.pathIdx]);
+      if (nextBlocked || this.pathIdx >= this.path.length) {
+        if (!this.repathToHole(false)) this.beginBurrow();
+      }
+      return;
+    }
+    // seek / grab: цель могла исчезнуть (её забрали или продали)
+    if (this.mode === 'grab') {
+      const t = Game.tileAt(this.targetCol, this.targetRow);
+      if (!t || t.type !== TILE.PUMPKIN) { this.repathToPumpkin(); }
+      return;
+    }
+    this.repathToPumpkin();
+  }
+
+  /** Можно ли войти в узел пути (для проверки возврата). Дупло — всегда можно. */
+  isNodePassable(node) {
+    const c = node[0], r = node[1];
+    if (c === CONFIG.HOLE.col && r === CONFIG.HOLE.row) return true;
+    const t = Game.grid[Utils.idx(c, r)];
+    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN) return true;
+    return this.mode === 'burrow'; // в режиме «прокопки» стены не преграда
+  }
+
+  // -------------------------------------------------------------------------
+  //  Боевые эффекты
+  // -------------------------------------------------------------------------
+
+  /** Нанести урон. Возвращает true, если гусеница погибла. */
+  damage(amount, source) {
+    if (this.dead) return false;
+    this.hp -= amount;
+    this.hitFlash = 0.12;
+    Game.onCaterpillarDamaged(this, amount);
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.die(source || 'damage');
+      return true;
+    }
+    return false;
+  }
+
+  die(source) {
+    if (this.dead) return;
+    this.dead = true;
+    // Убита с тыквой на спине — тыква падает на землю (стадия сохраняется).
+    if (this.carrying) {
+      Game.dropPumpkinNear(this.x, this.y, this.carrying, this.col, this.row);
+      this.carrying = null;
+    }
+    Game.onCaterpillarDied(this, source);
+  }
+
+  stunFor(sec) { this.stun = Math.max(this.stun, sec); }
+
+  /** Попадание под «пугание» пугала. */
+  scare(damage, panicTime) {
+    if (this.dead) return;
+    // В панике гусеница бросает тыкву (если есть куда её положить).
+    if (this.carrying) {
+      const dropped = Game.dropPumpkinNear(this.x, this.y, this.carrying, this.col, this.row);
+      if (dropped) {
+        this.carrying = null;
+        if (this.mode === 'carry') { this.mode = 'seek'; this.repathToPumpkin(); }
+      }
+    }
+    this.panic = Math.max(this.panic, panicTime);
+    this.damage(damage, 'scarecrow');
+  }
+
+  // -------------------------------------------------------------------------
+  //  Обновление (вызывается на фиксированном шаге dt)
+  // -------------------------------------------------------------------------
+
+  update(dt) {
+    if (this.dead) return;
+
+    // Таймеры
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.panic > 0) this.panic -= dt;
+    this.wobble += dt * 6;
+    this.speedAnim += dt * (this.stun > 0 ? 0 : 10);
+
+    if (this.stun > 0) {
+      this.stun -= dt;
+      this.updateSegments(dt, 0);
+      return;
+    }
+
+    // Карта изменилась — маршрут мог устареть.
+    if (this.pathVersion !== Game.gridVersion) {
+      this.repathTimer -= dt;
+      if (this.repathTimer <= 0) {
+        this.repathTimer = CONFIG.CAT.repathTime * 0.5;
+        this.revalidatePath();
+      }
+      // Если прямо сейчас следующий узел перекрыт — пересчитываем немедленно.
+      if (this.pathIdx < this.path.length && !this.isNodePassable(this.path[this.pathIdx])) {
+        this.revalidatePath();
+      }
+    } else {
+      this.repathTimer = CONFIG.CAT.repathTime;
+    }
+
+    // Страховка от застревания: если долго не движемся в режиме seek/grab — пересчёт.
+    if (this.mode === 'seek' && this.pathIdx >= this.path.length) this.repathToPumpkin();
+
+    // Замедление от ауры страха уже учтено в slowMul (его выставляет Game._applyFearAuras).
+    // Внутри ауры гусеница не паникует и не пятится: она медленно ползёт к цели и не может
+    // взять тыкву (см. режим 'grab'), получая урон от «пугания». Паника ниже — только визуал
+    // (капелька пота, «испуганные» брови) на время после пугания.
+    const pxPerSec = this.baseSpeed * CONFIG.TILE * this.slowMul;
+    const speedMul = 1;
+
+    switch (this.mode) {
+      case 'seek': {
+        if (this.pathIdx >= this.path.length) { this.repathToPumpkin(); break; }
+        const node = this.path[this.pathIdx];
+        const tx = (node[0] + 0.5) * CONFIG.TILE, ty = (node[1] + 0.5) * CONFIG.TILE;
+        const arrived = this.moveToward(tx, ty, pxPerSec * speedMul, dt);
+        if (arrived) {
+          const isLast = this.pathIdx === this.path.length - 1;
+          if (isLast) {
+            const t = Game.tileAt(node[0], node[1]);
+            if (t && t.type === TILE.PUMPKIN) {
+              this.targetCol = node[0]; this.targetRow = node[1];
+              this.mode = 'grab';
+              this.grabTimer = CONFIG.CAT.stealTime;
+            } else {
+              this.repathToPumpkin();
+            }
+          } else {
+            this.pathIdx++;
+          }
+        }
+        break;
+      }
+      case 'grab': {
+        // Стоим на тыкве и «откусываем» её. В ауре страха взять нельзя — ждём (и получаем урон от пугал).
+        const t = Game.tileAt(this.targetCol, this.targetRow);
+        if (!t || t.type !== TILE.PUMPKIN) { this.mode = 'seek'; this.repathToPumpkin(); break; }
+        if (this.inFear) { this.grabTimer = Math.max(this.grabTimer, CONFIG.CAT.stealTime * 0.5); break; }
+        this.grabTimer -= dt;
+        if (this.grabTimer <= 0) {
+          const data = Game.takePumpkin(this.targetCol, this.targetRow);
+          if (data) {
+            this.carrying = data;
+            this.mode = 'carry';
+            // Возврат: обратный путь до дупла.
+            const back = [];
+            for (let i = this.path.length - 2; i >= 0; i--) back.push(this.path[i]);
+            back.push([CONFIG.HOLE.col, CONFIG.HOLE.row]);
+            this.path = back;
+            this.pathIdx = 0;
+            this.pathVersion = Game.gridVersion;
+            Game.onPumpkinGrabbed(this);
+          } else {
+            this.mode = 'seek'; this.repathToPumpkin();
+          }
+        }
+        break;
+      }
+      case 'carry':
+      case 'burrow': {
+        if (this.pathIdx >= this.path.length) {
+          // Дошли до дупла.
+          this.escapeIntoHole();
+          break;
+        }
+        const node = this.path[this.pathIdx];
+        const tx = (node[0] + 0.5) * CONFIG.TILE, ty = (node[1] + 0.5) * CONFIG.TILE;
+        const mul = (this.mode === 'carry' ? CONFIG.CAT.carrySpeedMul : 1) * (this.mode === 'burrow' ? 0.9 : 1);
+        if (this.moveToward(tx, ty, pxPerSec * mul, dt)) {
+          const isHole = node[0] === CONFIG.HOLE.col && node[1] === CONFIG.HOLE.row;
+          if (isHole) this.escapeIntoHole();
+          else this.pathIdx++;
+        }
+        break;
+      }
+    }
+
+    this.updateSegments(dt, pxPerSec * speedMul);
+    this.emitTrail(dt);
+  }
+
+  /** Плавное движение к точке. Возвращает true по прибытии. */
+  moveToward(tx, ty, speedPx, dt) {
+    const dx = tx - this.x, dy = ty - this.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const step = speedPx * dt;
+    if (d <= step + 0.01 || d < 0.01) {
+      this.x = tx; this.y = ty;
+      return true;
+    }
+    this.x += (dx / d) * step;
+    this.y += (dy / d) * step;
+    this.angle = Math.atan2(dy, dx);
+    return false;
+  }
+
+  /** Цепочка сегментов: каждый сегмент подтягивается к предыдущему на расстояние spacing. */
+  updateSegments(dt, speedPx) {
+    this.segments[0].x = this.x;
+    this.segments[0].y = this.y;
+    for (let i = 1; i < this.segments.length; i++) {
+      const prev = this.segments[i - 1], cur = this.segments[i];
+      const dx = prev.x - cur.x, dy = prev.y - cur.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const target = this.segSpacing;
+      if (d > target) {
+        const k = (d - target) / d;
+        cur.x += dx * k;
+        cur.y += dy * k;
+      } else if (d > 0) {
+        // При остановке цепочка немного «сжимается», чтобы не растягивалась.
+        const k = ((d - target) * 0.5) / d;
+        cur.x += dx * k; cur.y += dy * k;
+      }
+    }
+  }
+
+  /** Пыльные следы при движении. */
+  emitTrail(dt) {
+    this.trailTimer -= dt;
+    if (this.trailTimer > 0) return;
+    this.trailTimer = this.slowMul < 1 ? 0.22 : 0.14;
+    Game.addParticle(this.x, this.y + this.bodyR * 0.5, {
+      vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 10,
+      life: 0.45, size: 2 + Math.random() * 2, color: 'rgba(120,95,55,0.55)', gravity: 0,
+    });
+  }
+
+  /** Гусеница уползла в дупло. */
+  escapeIntoHole() {
+    if (this.dead) return;
+    this.dead = true;
+    Game.onCaterpillarEscaped(this);
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Всплывающий текст («+1 украдено», «+18 монет» и т.п.)
+// ---------------------------------------------------------------------------
+class FloatingText {
+  constructor(x, y, text, color, opts) {
+    opts = opts || {};
+    this.x = x; this.y = y;
+    this.text = text;
+    this.color = color || '#fff';
+    this.life = opts.life || CONFIG.FLOAT_TIME;
+    this.maxLife = this.life;
+    this.vy = opts.vy !== undefined ? opts.vy : -38;
+    this.size = opts.size || 20;
+    this.dead = false;
+  }
+  update(dt) {
+    this.y += this.vy * dt;
+    this.vy *= 0.96;
+    this.life -= dt;
+    if (this.life <= 0) this.dead = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Частицы (пыль, брызги, щепки)
+// ---------------------------------------------------------------------------
+class Particle {
+  constructor(x, y, opts) {
+    this.x = x; this.y = y;
+    this.vx = opts.vx || 0;
+    this.vy = opts.vy || 0;
+    this.gravity = opts.gravity !== undefined ? opts.gravity : 180;
+    this.life = opts.life || 0.5;
+    this.maxLife = this.life;
+    this.size = opts.size || 3;
+    this.color = opts.color || '#fff';
+    this.dead = false;
+    this.shape = opts.shape || 'circle'; // circle | square
+  }
+  update(dt) {
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.vy += this.gravity * dt;
+    this.life -= dt;
+    if (this.life <= 0) this.dead = true;
+  }
+}
+
+/* ===== 04_game.js ===== */
+// ============================================================================
+//  04_game.js — СОСТОЯНИЕ ИГРЫ, ВОЛНЫ, СПАВН, ЭКОНОМИКА, ОБНОВЛЕНИЕ МИРА
+// ============================================================================
+
+/** Вспомогательный поиск пути до дупла с учётом стен (пугала/ловушки/дерево). */
+function findPathToHole(sc, sr, ignoreTowers) {
+  const W = CONFIG.COLS, H = CONFIG.ROWS;
+  const hc = CONFIG.HOLE.col, hr = CONFIG.HOLE.row;
+  const startIdx = sr * W + sc;
+  const goalIdx = hr * W + hc;
+  if (startIdx === goalIdx) return [[hc, hr]];
+  const dist = new Int32Array(W * H).fill(-1);
+  const prev = new Int32Array(W * H).fill(-1);
+  const q = [startIdx];
+  dist[startIdx] = 0;
+  let head = 0;
+  let found = false;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur === goalIdx) { found = true; break; }
+    const cc = cur % W, cr = (cur / W) | 0;
+    for (let k = 0; k < 4; k++) {
+      const nc = cc + NEIGHBORS[k][0], nr = cr + NEIGHBORS[k][1];
+      if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
+      const ni = nr * W + nc;
+      if (dist[ni] !== -1) continue;
+      const isGoal = nc === hc && nr === hr;
+      if (!isGoal) {
+        const t = Game.grid[ni];
+        if (!ignoreTowers) {
+          // Назад гусеница может идти только по пустым тайлам (и по «своему» тайлу-старту).
+          if (t.type !== TILE.EMPTY && ni !== startIdx) continue;
+        }
+        // В режиме прокопки (ignoreTowers) идём напрямую, только дерево объезжаем.
+        if (t.type === TILE.TREE && !isGoal) continue;
+      }
+      dist[ni] = dist[cur] + 1;
+      prev[ni] = cur;
+      q.push(ni);
+    }
+  }
+  if (!found) return null;
+  const path = reconstructPath(prev, startIdx, goalIdx);
+  return path;
+}
+
+/** Игровое состояние целиком. При рестарте создаётся новый объект — старые ссылки умирают. */
+class GameState {
+  constructor() {
+    const W = CONFIG.COLS, H = CONFIG.ROWS;
+    this.grid = new Array(W * H);
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) this.grid[r * W + c] = { type: TILE.EMPTY, variant: 0, seeded: false };
+    }
+    this.gridVersion = 0;      // растёт при любом изменении проходимости/тыкв
+
+    this.coins = CONFIG.START_COINS;
+    this.stolen = 0;
+    this.theftsTotal = 0;       // всего краж (влияет на HP/жирных/выплёски)
+    this.caterpillars = [];
+    this.floats = [];
+    this.particles = [];
+
+    this.waveIndex = 0;         // текущая волна (0-based)
+    this.waveActive = false;
+    this.spawnQueue = [];       // [{ delay, fat }]
+    this.waveTimer = 0;         // обратный отсчёт до старта волны
+    this.waveBreak = 0;         // пауза между волнами
+    this.totalKilled = 0;
+    this.totalEscaped = 0;
+    this.totalSold = 0;
+    this.coinsEarned = 0;
+    this.coinsSpent = 0;
+    this.time = 0;
+
+    this.shake = 0;
+    this.shakeMax = CONFIG.SHAKE_TIME;
+    this.status = 'playing';    // playing | win | lose
+    this.loseReason = '';
+    this.surgeQueue = 0;        // сколько «мгновенных» гусениц ещё вылезет из дупла
+    this.spawnInterval = CONFIG.WAVES[0].spawnInterval; // текущий интервал спавна (уменьшается с кражами)
+    this._stuckTimer = 0;      // таймер «тупика» (поле пусто + нет монет)
+
+    // Запасы бесплатных построек на старте
+    this.freeScarecrows = CONFIG.START_SCARECROWS;
+    this.freeTraps = CONFIG.START_TRAPS;
+
+    // Выделение игрока
+    this.selectedBuild = null;  // 'scarecrow' | 'trap' | 'pumpkin' | null
+    this.selectedTile = { col: -1, row: -1 }; // выбранная постройка для улучшения
+
+    this._initMap();
+  }
+
+  /** Расставляет дерево и стартовые тыквы. */
+  _initMap() {
+    const W = CONFIG.COLS;
+    for (const [c, r] of CONFIG.TREE_TILES) {
+      this.grid[r * W + c].type = TILE.TREE;
+    }
+    // Стартовые тыквы: расставляем по заранее заданным «хорошим» позициям,
+    // чтобы поле выглядело обжитым, а не случайным.
+    const preset = [
+      [4, 2], [6, 3], [8, 2], [5, 5], [7, 6], [9, 4], [10, 6],
+      [12, 2], [12, 7], [14, 4], [10, 1], [3, 5], [3, 8], [6, 8],
+    ];
+    let placed = 0;
+    for (const [c, r] of preset) {
+      if (placed >= CONFIG.START_PUMPKINS) break;
+      const t = this.grid[r * W + c];
+      if (t.type !== TILE.EMPTY) continue;
+      t.type = TILE.PUMPKIN;
+      t.variant = Utils.hash(c, r, 7);
+      const stage = placed < CONFIG.START_RIPE ? STAGE.RIPE : CONFIG.PUMPKIN.startStage;
+      t.seeded = stage > 0;
+      t.stage = stage;
+      t.grow = 0;
+      placed++;
+    }
+    // Немного «порченых»/зелёных тыкв не ставим — все стартовые одного качества.
+    this.gridVersion++;
+  }
+
+  tileAt(col, row) {
+    if (!Utils.inBounds(col, row)) return null;
+    return this.grid[row * CONFIG.COLS + col];
+  }
+
+  /** Количество тыкв на поле (включая те, что ещё на стадии seed). */
+  countPumpkins() {
+    let n = 0;
+    for (const t of this.grid) if (t.type === TILE.PUMPKIN) n++;
+    return n;
+  }
+
+  countRipePumpkins() {
+    let n = 0;
+    for (const t of this.grid) if (t.type === TILE.PUMPKIN && t.stage === STAGE.RIPE) n++;
+    return n;
+  }
+
+  countBuildings(type) {
+    let n = 0;
+    for (const t of this.grid) if (t.type === type) n++;
+    return n;
+  }
+
+  aliveCount() {
+    let n = 0;
+    for (const c of this.caterpillars) if (!c.dead) n++;
+    return n;
+  }
+
+  // -------------------------------------------------------------------------
+  //  Спавн и волны
+  // -------------------------------------------------------------------------
+
+  get holePx() {
+    const c = Utils.tileCenter(CONFIG.HOLE.col, CONFIG.HOLE.row);
+    return { x: c.x - CONFIG.TILE * 0.18, y: c.y + CONFIG.TILE * 0.08 };
+  }
+
+  /** Готовит следующую волну (или запускает победу, если волн больше нет). */
+  _beginWave() {
+    if (this.waveIndex >= CONFIG.WAVES.length) { this.win(); return; }
+    const w = CONFIG.WAVES[this.waveIndex];
+    this.waveActive = true;
+    this.waveBreak = 0;
+    this.spawnQueue = [];
+    let t = 0;
+    // Интервал спавна волны, поджатый накопленным «разгоном» от краж (см. onCaterpillarEscaped).
+    this.spawnInterval = Math.max(CONFIG.MAX_SPAWN_INTERVAL, w.spawnInterval - this.theftsTotal * CONFIG.SURGE_EXTRA * 0.08);
+    for (let i = 0; i < w.count; i++) {
+      this.spawnQueue.push({ delay: t, fat: false });
+      t += this.spawnInterval;
+    }
+    // «Жирные» гусеницы волны выходят в середине/конце потока.
+    for (let i = 0; i < (w.fat || 0); i++) {
+      const at = Math.min(t, w.spawnInterval * (w.count - 1) * (0.45 + 0.2 * i));
+      this.spawnQueue.push({ delay: at + 0.4 * i, fat: true });
+    }
+    this.spawnQueue.sort((a, b) => a.delay - b.delay);
+    this.waveClock = 0;
+    this.waveTotal = this.spawnQueue.length;
+    this.waveSpawned = 0;
+    Sound.play('wave');
+    UI.toast('Волна ' + (this.waveIndex + 1) + ' из ' + CONFIG.WAVES.length + ' — ' +
+      (w.count + (w.fat || 0)) + ' ' + Utils.plural(w.count + (w.fat || 0), 'гусеница', 'гусеницы', 'гусениц'), '#ffe9a8');
+    UI.refreshHud();
+  }
+
+  _updateWaves(dt) {
+    if (this.status !== 'playing') return;
+    const w = CONFIG.WAVES[this.waveIndex];
+    if (!this.waveActive) {
+      // Пауза перед следующей волной.
+      const delay = w ? w.startDelay : 10;
+      this.waveTimer -= dt;
+      if (this.waveTimer <= 0) this._beginWave();
+      return;
+    }
+
+    // Активная волна: выдаём гусениц по таймеру.
+    this.waveClock += dt;
+    while (this.spawnQueue.length && this.spawnQueue[0].delay <= this.waveClock) {
+      const item = this.spawnQueue.shift();
+      this.spawnCaterpillar(item.fat);
+      this.waveSpawned++;
+    }
+    // «Размножение»: мгновенный выплёск из дупла.
+    if (this.surgeQueue > 0) {
+      this.surgeTimer -= dt;
+      if (this.surgeTimer <= 0) {
+        this.surgeTimer = 0.16;
+        this.surgeQueue--;
+        this.spawnCaterpillar(false, true);
+        this.surgeSpawned++;
+      }
+    }
+    // Волна завершена, когда очередь пуста и все гусеницы мертвы.
+    if (this.spawnQueue.length === 0 && this.surgeQueue <= 0 && this.aliveCount() === 0) {
+      this.waveActive = false;
+      this.waveIndex++;
+      if (this.waveIndex >= CONFIG.WAVES.length) {
+        this.win();
+      } else {
+        const nw = CONFIG.WAVES[this.waveIndex];
+        this.waveTimer = nw.startDelay;
+        Sound.play('upgrade');
+        UI.toast('Волна отбита! Передышка ' + Math.round(nw.startDelay) + ' сек. Готовься.', '#b8f28a');
+      }
+    }
+  }
+
+  /** Создаёт гусеницу из дупла. */
+  spawnCaterpillar(fat, isSurge) {
+    if (this.status !== 'playing') return null;
+    const w = CONFIG.WAVES[this.waveIndex] || CONFIG.WAVES[CONFIG.WAVES.length - 1];
+    const hpMul = (w.hpMul || 1) * (1 + this.theftsTotal * 0.015);
+    let hp = (CONFIG.CAT.baseHp + CONFIG.CAT.hpPerWave * this.waveIndex + this.theftsTotal * CONFIG.CAT.hpPerTheft) * hpMul;
+    if (fat) hp *= CONFIG.CAT.fatHpMul;
+    else hp *= 0.75; // обычная чуть слабее «базовой», жирная — сильно толще
+    const speed = CONFIG.CAT.baseSpeed * (w.speedMul || 1);
+    const hole = this.holePx;
+    const cat = new Caterpillar({ hp, speed, fat, spawnX: hole.x, spawnY: hole.y });
+    cat.pathVersion = -1;
+    this.caterpillars.push(cat);
+    cat.repathToPumpkin();
+
+    // Порция пыли/листьев из дупла.
+    for (let i = 0; i < (isSurge ? 5 : 3); i++) {
+      this.particles.push(new Particle(hole.x + (Math.random() - 0.5) * 14, hole.y + (Math.random() - 0.5) * 10, {
+        vx: 18 + Math.random() * 30, vy: (Math.random() - 0.5) * 30,
+        life: 0.5, size: 2 + Math.random() * 2.5, gravity: 40,
+        color: Math.random() < 0.5 ? 'rgba(90,65,35,0.8)' : 'rgba(220,120,30,0.8)',
+      }));
+    }
+    Sound.play('spawn');
+
+    if (this.aliveCount() > CONFIG.CATERPILLAR_LIMIT) {
+      this.lose('Число гусениц превысило лимит (' + CONFIG.CATERPILLAR_LIMIT + '). Они захватили поле!');
+    }
+    return cat;
+  }
+
+  // -------------------------------------------------------------------------
+  //  События гусениц
+  // -------------------------------------------------------------------------
+
+  /** Гусеница «захватывает» тыкву на тайле. Возвращает данные тыквы для переноски. */
+  takePumpkin(col, row) {
+    const t = this.tileAt(col, row);
+    if (!t || t.type !== TILE.PUMPKIN) return null;
+    const data = { stage: t.stage, grow: t.grow, variant: t.variant };
+    t.type = TILE.EMPTY;
+    t.stage = 0; t.grow = 0; t.seeded = false; t.variant = 0;
+    this.gridVersion++;
+    // Сразу пересчитываем цели у остальных гусениц, которые шли к этой тыкве.
+    for (const c of this.caterpillars) {
+      if (c.dead) continue;
+      if (c.mode === 'seek' && c.targetCol === col && c.targetRow === row) c.repathToPumpkin();
+    }
+    return data;
+  }
+
+  onPumpkinGrabbed(cat) {
+    Sound.play('steal');
+    const fx = CONFIG.TILE * 0.5;
+    this.floats.push(new FloatingText(cat.x + fx, cat.y - 26, 'Тыква украдена!', '#ff6b5a', { size: 16, life: 1.0 }));
+    this.addShake(0.14);
+    for (let i = 0; i < 4; i++) {
+      this.particles.push(new Particle(cat.x, cat.y, {
+        vx: (Math.random() - 0.5) * 60, vy: -30 - Math.random() * 40,
+        life: 0.5, size: 2 + Math.random() * 2, gravity: 200, color: 'rgba(230,130,40,0.9)',
+      }));
+    }
+  }
+
+  onCaterpillarDamaged(cat, amount) {
+    Sound.play('hit');
+    if (amount >= 6) {
+      this.floats.push(new FloatingText(cat.x + (Math.random() - 0.5) * 10, cat.y - 16, '-' + Math.round(amount), '#ffe066', { size: 13, vy: -28, life: 0.7 }));
+    }
+    for (let i = 0; i < 2; i++) {
+      this.particles.push(new Particle(cat.x, cat.y, {
+        vx: (Math.random() - 0.5) * 50, vy: -20 - Math.random() * 30,
+        life: 0.35, size: 2, gravity: 160, color: 'rgba(150,220,90,0.9)',
+      }));
+    }
+  }
+
+  onCaterpillarDied(cat, source) {
+    this.totalKilled++;
+    Sound.play('die');
+    for (let i = 0; i < 8; i++) {
+      this.particles.push(new Particle(cat.x, cat.y, {
+        vx: (Math.random() - 0.5) * 110, vy: -40 - Math.random() * 70,
+        life: 0.55 + Math.random() * 0.25, size: 2.5 + Math.random() * 2.5, gravity: 260,
+        color: i % 3 === 0 ? 'rgba(210,230,120,0.9)' : 'rgba(80,170,60,0.9)',
+      }));
+    }
+    this.floats.push(new FloatingText(cat.x, cat.y - 12, source === 'trap' ? 'Капкан!' : '×', '#d9f7a0', { size: 15, life: 0.7 }));
+  }
+
+  /** Гусеница утащила тыкву в дупло — главное событие игры. */
+  onCaterpillarEscaped(cat) {
+    this.stolen++;
+    this.theftsTotal++;
+    this.totalEscaped++;
+    Sound.play('steal');
+    const hole = Utils.tileCenter(CONFIG.HOLE.col, CONFIG.HOLE.row);
+    this.floats.push(new FloatingText(hole.x, hole.y - 40, '+1 украдено', '#ff7b5c', { size: 22, life: 1.4, vy: -30 }));
+    this.addShake(0.25);
+
+    // Эффект размножения: каждая K-я кража даёт мгновенный выплёск...
+    if (this.theftsTotal % CONFIG.THIEVES_FOR_SURGE === 0) {
+      this.surgeQueue += CONFIG.SURGE_EXTRA;
+      this.surgeTimer = 0.25;
+      this.surgeSpawned = 0;
+      this.floats.push(new FloatingText(hole.x, hole.y - 66, 'Размножение! +' + CONFIG.SURGE_EXTRA + ' гусеницы', '#ffb347', { size: 17, life: 1.8, vy: -22 }));
+      UI.toast('Гусеницы размножились! Из дупла вылезло ещё ' + CONFIG.SURGE_EXTRA + '!', '#ffb347');
+    }
+    // ...а каждая кража навсегда ускоряет будущий спавн: к каждому следующему спавну добавляется
+    // SURGE_EXTRA гусениц (эффект накопительный — поток растёт с каждой кражей).
+    const curW = CONFIG.WAVES[this.waveIndex];
+    const baseInterval = curW ? curW.spawnInterval : 2;
+    const newInterval = Math.max(CONFIG.MAX_SPAWN_INTERVAL, this.spawnInterval - CONFIG.SURGE_EXTRA * 0.08);
+    if (newInterval < this.spawnInterval - 1e-6) {
+      this.spawnInterval = newInterval;
+      // Пересжимаем ещё не вышедших гусениц текущей волны, чтобы поток реально стал плотнее.
+      let t = 0;
+      for (const item of this.spawnQueue) { item.delay = Math.min(item.delay, this.waveClock + t); t += this.spawnInterval; }
+      this.floats.push(new FloatingText(hole.x, hole.y - 88, 'Поток ускорился: −' + Math.round((baseInterval - newInterval) * 100) / 100 + ' с к спавну', '#ffd54a', { size: 14, life: 1.6, vy: -18 }));
+    }
+
+    if (this.stolen >= CONFIG.THIEF_LIMIT) {
+      this.lose('Гусеницы украли ' + this.stolen + ' тыкв из ' + CONFIG.THIEF_LIMIT + ' — поле разорено!');
+      return;
+    }
+    // Другие гусеницы, несшие тыквы, уже идут к дуплу; их маршрут не меняется.
+    // Если украдена последняя тыква — поле пусто → поражение (если только не все гусеницы уже мертвы).
+    this.checkLoseConditions();
+  }
+
+  /** Проверка поражений, не связанных напрямую с кражей. */
+  checkLoseConditions() {
+    if (this.status !== 'playing') return;
+    // Ни одной тыквы/семечка на поле → защищать нечего (независимо от того, украли их или продал сам игрок).
+    const pk = this.countPumpkins();
+    if (pk === 0) {
+      this.lose('На поле не осталось ни одной тыквы — защищать больше нечего!');
+      return;
+    }
+    if (this.aliveCount() > CONFIG.CATERPILLAR_LIMIT) {
+      this.lose('Число гусениц превысило лимит (' + CONFIG.CATERPILLAR_LIMIT + ')!');
+      return;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  Постройки и экономика
+  // -------------------------------------------------------------------------
+
+  /** Сколько будет стоить постройка kind прямо сейчас (с учётом бесплатных запасов). */
+  priceOf(kind) {
+    if (kind === 'scarecrow' && this.freeScarecrows > 0) return 0;
+    if (kind === 'trap' && this.freeTraps > 0) return 0;
+    return buildCost(kind);
+  }
+
+  /** Можно ли поставить kind в (col,row). Возвращает { ok, reason, free }. */
+  canPlace(kind, col, row) {
+    if (!Utils.inBounds(col, row)) return { ok: false, reason: 'Вне поля' };
+    const t = this.tileAt(col, row);
+    if (!t) return { ok: false, reason: 'Вне поля' };
+    if (t.type === TILE.TREE) return { ok: false, reason: 'Здесь дерево' };
+
+    // Для тыквы можно сажать как на пустой тайл, так и «пересаживать» (пустой после продажи).
+    if (kind === 'pumpkin') {
+      if (t.type !== TILE.EMPTY) {
+        if (t.type === TILE.PUMPKIN) return { ok: false, reason: 'Здесь уже растёт тыква' };
+        if (t.type === TILE.SCARECROW || t.type === TILE.TRAP) return { ok: false, reason: 'Тайл занят постройкой' };
+      }
+    } else {
+      if (t.type !== TILE.EMPTY) {
+        if (t.type === TILE.PUMPKIN) return { ok: false, reason: 'Сначала продайте или снесите тыкву' };
+        return { ok: false, reason: 'Тайл уже занят' };
+      }
+    }
+
+    // Цена
+    const free = (kind === 'scarecrow' && this.freeScarecrows > 0) || (kind === 'trap' && this.freeTraps > 0);
+    const price = this.priceOf(kind);
+    if (this.coins < price) return { ok: false, reason: 'Не хватает монет (нужно ' + price + ')' };
+
+    // Главное правило: нельзя отрезать все тыквы от дупла.
+    const newType = kind === 'pumpkin' ? TILE.PUMPKIN : (kind === 'scarecrow' ? TILE.SCARECROW : TILE.TRAP);
+    const sim = checkPumpkinReachabilityAfterPlacing(col, row, newType);
+    if (!sim.ok) return { ok: false, reason: sim.reason };
+
+    return { ok: true, reason: null, price, free };
+  }
+
+  /** Ставит постройку/сажает тыкву. Возвращает true при успехе. */
+  place(kind, col, row) {
+    const chk = this.canPlace(kind, col, row);
+    if (!chk.ok) { UI.toast(chk.reason, '#ff8a80'); Sound.play('error'); return false; }
+    const t = this.tileAt(col, row);
+    this.coins -= chk.price;
+    this.coinsSpent += chk.price;
+
+    if (kind === 'scarecrow') {
+      if (chk.free) this.freeScarecrows--;
+      t.type = TILE.SCARECROW;
+      t.level = 1;
+      t.radius = CONFIG.SCARECROW.levels[0].radius;
+      t.damage = CONFIG.SCARECROW.levels[0].damage;
+      t.period = CONFIG.SCARECROW.levels[0].period;
+      t.timer = 0.6; // первый «пук» чуть раньше
+      t.anim = 0;
+      t.variant = Utils.hash(col, row, 3);
+      Sound.play('buy');
+    } else if (kind === 'trap') {
+      if (chk.free) this.freeTraps--;
+      t.type = TILE.TRAP;
+      t.level = 1;
+      t.damage = CONFIG.TRAP.levels[0].damage;
+      t.capacity = CONFIG.TRAP.levels[0].capacity;
+      t.charges = t.capacity;
+      t.reload = CONFIG.TRAP.levels[0].reload;
+      t.reloadTimer = 0;
+      t.anim = 0;
+      Sound.play('buy');
+    } else if (kind === 'pumpkin') {
+      t.type = TILE.PUMPKIN;
+      t.stage = STAGE.SEED;
+      t.grow = 0;
+      t.seeded = true;
+      t.variant = Utils.hash(col, row, 11);
+      Sound.play('plant');
+    }
+    this.gridVersion++;
+    this.onGridChanged();
+    return true;
+  }
+
+  /** Продаёт спелую тыкву (только стадия RIPE). Возвращает награду или 0. */
+  sellPumpkin(col, row) {
+    const t = this.tileAt(col, row);
+    if (!t || t.type !== TILE.PUMPKIN) return 0;
+    if (t.stage !== STAGE.RIPE) return 0;
+    const price = CONFIG.PUMPKIN.sellPrices[STAGE.RIPE];
+    t.type = TILE.EMPTY; t.stage = 0; t.grow = 0; t.seeded = false;
+    this.coins += price;
+    this.coinsEarned += price;
+    this.totalSold++;
+    this.gridVersion++;
+    const c = Utils.tileCenter(col, row);
+    this.floats.push(new FloatingText(c.x, c.y - 18, '+' + price + ' монет', '#ffd54a', { size: 17, life: 0.9 }));
+    Sound.play('sell');
+    this.onGridChanged();
+    return price;
+  }
+
+  /** Продаёт все спелые тыквы. Возвращает { count, coins }. */
+  sellAllRipe() {
+    let count = 0, coins = 0;
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        const t = this.grid[r * CONFIG.COLS + c];
+        if (t.type === TILE.PUMPKIN && t.stage === STAGE.RIPE) {
+          coins += this.sellPumpkin(c, r);
+          count++;
+        }
+      }
+    }
+    return { count, coins };
+  }
+
+  /** Уровень/стоимость улучшения постройки в тайле. */
+  getUpgradeInfo(col, row) {
+    const t = this.tileAt(col, row);
+    if (!t) return null;
+    if (t.type === TILE.SCARECROW) {
+      if (t.level >= CONFIG.SCARECROW.maxLevel) return { max: true, type: t.type, level: t.level, cost: 0 };
+      return { max: false, type: t.type, level: t.level, cost: CONFIG.SCARECROW.levels[t.level].cost };
+    }
+    if (t.type === TILE.TRAP) {
+      if (t.level >= CONFIG.TRAP.maxLevel) return { max: true, type: t.type, level: t.level, cost: 0 };
+      return { max: false, type: t.type, level: t.level, cost: CONFIG.TRAP.levels[t.level].cost };
+    }
+    return null;
+  }
+
+  /** Улучшает постройку в тайле. */
+  upgradeAt(col, row) {
+    const info = this.getUpgradeInfo(col, row);
+    if (!info || info.max) { Sound.play('error'); return false; }
+    if (this.coins < info.cost) { UI.toast('Не хватает монет для улучшения', '#ff8a80'); Sound.play('error'); return false; }
+    const t = this.tileAt(col, row);
+    this.coins -= info.cost; this.coinsSpent += info.cost;
+    t.level++;
+    if (t.type === TILE.SCARECROW) {
+      const L = CONFIG.SCARECROW.levels[t.level - 1];
+      t.radius = L.radius; t.damage = L.damage; t.period = L.period;
+    } else if (t.type === TILE.TRAP) {
+      const L = CONFIG.TRAP.levels[t.level - 1];
+      const oldCap = t.capacity;
+      t.damage = L.damage; t.capacity = L.capacity; t.reload = L.reload;
+      // При улучшении ёмкости сразу добавляем недостающие заряды.
+      t.charges = Math.min(t.capacity, t.charges + (t.capacity - oldCap));
+      if (t.charges > 0) t.reloadTimer = 0;
+      t.anim = 0.3;
+    }
+    Sound.play('upgrade');
+    const c = Utils.tileCenter(col, row);
+    this.floats.push(new FloatingText(c.x, c.y - 22, 'Ур. ' + t.level, '#9be7ff', { size: 16, life: 0.9 }));
+    this.gridVersion++;
+    this.onGridChanged();
+    return true;
+  }
+
+  /** Перезаряжает капкан в тайле за монеты. */
+  reloadTrap(col, row) {
+    const t = this.tileAt(col, row);
+    if (!t || t.type !== TILE.TRAP) return false;
+    if (t.charges >= t.capacity && t.reloadTimer <= 0) { UI.toast('Капкан уже заряжен', '#ffd54a'); return false; }
+    if (this.coins < CONFIG.TRAP.reloadCost) { UI.toast('Не хватает монет на перезарядку', '#ff8a80'); Sound.play('error'); return false; }
+    this.coins -= CONFIG.TRAP.reloadCost; this.coinsSpent += CONFIG.TRAP.reloadCost;
+    t.charges = t.capacity;
+    t.reloadTimer = 0;
+    Sound.play('buy');
+    const c = Utils.tileCenter(col, row);
+    this.floats.push(new FloatingText(c.x, c.y - 20, 'Заряжен!', '#9be7ff', { size: 15, life: 0.8 }));
+    return true;
+  }
+
+  /** Убирает постройку (пугало/ловушку) с возвратом 50% вложенного. */
+  demolishAt(col, row) {
+    const t = this.tileAt(col, row);
+    if (!t) return false;
+    let refund = 0;
+    if (t.type === TILE.SCARECROW) {
+      refund = Math.floor(CONFIG.SCARECROW.cost * 0.5);
+      for (let i = 1; i < t.level; i++) refund += Math.floor(CONFIG.SCARECROW.levels[i].cost * 0.5);
+      t.type = TILE.EMPTY; t.level = 0; t.radius = 0; t.damage = 0;
+    } else if (t.type === TILE.TRAP) {
+      refund = Math.floor(CONFIG.TRAP.cost * 0.5);
+      for (let i = 1; i < t.level; i++) refund += Math.floor(CONFIG.TRAP.levels[i].cost * 0.5);
+      t.type = TILE.EMPTY; t.level = 0; t.damage = 0; t.charges = 0; t.capacity = 0;
+    } else return false;
+    this.coins += refund;
+    this.gridVersion++;
+    const c = Utils.tileCenter(col, row);
+    this.floats.push(new FloatingText(c.x, c.y - 18, '+' + refund + ' монет', '#ffd54a', { size: 15, life: 0.9 }));
+    Sound.play('sell');
+    this.onGridChanged();
+    return true;
+  }
+
+  /** Карта изменилась: пересчитать пути/цели гусеницам (не каждый кадр — только по событию). */
+  onGridChanged() {
+    for (const c of this.caterpillars) {
+      if (!c.dead) c.revalidatePath();
+    }
+    // Если игрок продал/снёс все тыквы, а гусеницы живы — проверяем условие «поле пусто»
+    // имеет смысл только после того, как гусеницы не могут дойти до цели; не роняем игру мгновенно,
+    // если игрок сам продал весь урожай: даём шанс посадить новую тыкву.
+    UI.refreshHud();
+  }
+
+  /** Тыква падает с убитой/испуганной гусеницы. Ищет ближайший свободный тайл. */
+  dropPumpkinNear(x, y, data, preferCol, preferRow) {
+    const col = Utils.clamp(Math.floor(x / CONFIG.TILE), 0, CONFIG.COLS - 1);
+    const row = Utils.clamp(Math.floor(y / CONFIG.TILE), 0, CONFIG.ROWS - 1);
+    const candidates = [[col, row]];
+    for (let rad = 1; rad <= 5 && candidates.length <= 1 + rad * 8; rad++) {
+      for (let dr = -rad; dr <= rad; dr++) {
+        for (let dc = -rad; dc <= rad; dc++) {
+          if (Math.max(Math.abs(dc), Math.abs(dr)) !== rad) continue;
+          candidates.push([col + dc, row + dr]);
+        }
+      }
+    }
+    for (const [c, r] of candidates) {
+      if (!Utils.inBounds(c, r)) continue;
+      const t = this.tileAt(c, r);
+      if (t.type !== TILE.EMPTY) continue;
+      // Тайл должен быть достижим из дупла (иначе тыква «за стеной» нарушит правило).
+      const sim = checkPumpkinReachabilityAfterPlacing(c, r, TILE.PUMPKIN);
+      if (!sim.ok) continue;
+      t.type = TILE.PUMPKIN;
+      t.stage = data.stage;
+      t.grow = data.grow;
+      t.seeded = data.stage > 0;
+      t.variant = data.variant;
+      this.gridVersion++;
+      this.onGridChanged();
+      const p = Utils.tileCenter(c, r);
+      this.floats.push(new FloatingText(p.x, p.y - 16, 'Тыква упала!', '#ffd54a', { size: 14, life: 0.9 }));
+      return true;
+    }
+    // Если места нет — тыква потеряна (крайне редкий случай: всё застроено).
+    return false;
+  }
+
+  addParticle(x, y, opts) {
+    this.particles.push(new Particle(x, y, opts));
+  }
+  addFloat(x, y, text, color, opts) {
+    this.floats.push(new FloatingText(x, y, text, color, opts));
+  }
+  addShake(time) {
+    this.shake = Math.max(this.shake, time);
+  }
+
+  win() {
+    if (this.status !== 'playing') return;
+    this.status = 'win';
+    this.waveActive = false;
+    Sound.play('win');
+    UI.showEnd(true);
+  }
+  lose(reason) {
+    if (this.status !== 'playing') return;
+    this.status = 'lose';
+    this.loseReason = reason;
+    this.waveActive = false;
+    Sound.play('lose');
+    UI.showEnd(false);
+  }
+
+  // -------------------------------------------------------------------------
+  //  Главный шаг симуляции
+  // -------------------------------------------------------------------------
+  update(dt) {
+    this.time += dt;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt);
+
+    // Всплывающие тексты и частицы живут и после конца игры (догорают красиво).
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      this.floats[i].update(dt);
+      if (this.floats[i].dead) this.floats.splice(i, 1);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      this.particles[i].update(dt);
+      if (this.particles[i].dead) this.particles.splice(i, 1);
+    }
+
+    if (this.status !== 'playing') return;
+
+    // Тыквы растут.
+    this._updatePumpkins(dt);
+    // Волны/спавн.
+    this._updateWaves(dt);
+    if (this.status !== 'playing') return;
+
+    // Аура страха: пугала замедляют гусениц и запрещают брать тыквы.
+    this._applyFearAuras();
+
+    // Обновляем пугал (атака по площади) и капканы (срабатывание).
+    this._updateScarecrows(dt);
+    if (this.status !== 'playing') return;
+    this._updateTraps(dt);
+    if (this.status !== 'playing') return;
+
+    // Гусеницы.
+    for (const c of this.caterpillars) {
+      if (!c.dead) c.update(dt);
+    }
+
+    // Чистим мёртвых/сбежавших (одним проходом).
+    let dirty = false;
+    for (let i = this.caterpillars.length - 1; i >= 0; i--) {
+      if (this.caterpillars[i].dead) { this.caterpillars.splice(i, 1); dirty = true; }
+    }
+    if (dirty) UI.refreshHud();
+
+    // Победа/поражение по состоянию поля.
+    if (this.status === 'playing') this.checkLoseConditions();
+
+    // Страховка «тупика»: игрок не может себе ничего позволить, а поле пустое (тыкв нет).
+    // Срабатывает не мгновенно, а после _stuckTime секунд, чтобы дать шанс продать/собрать урожай.
+    if (this.status === 'playing') this._checkDeadEnd(dt);
+  }
+
+  /** Поражение, если игроку нечем защищаться и нечего продавать (поле пустое, монет нет). */
+  _checkDeadEnd(dt) {
+    const pk = this.countPumpkins();
+    if (pk > 0) { this._stuckTimer = 0; return; }
+    // «Поле пустое» = нет тыкв; если игрок может позволить себе хоть семечко или у него есть
+    // постройки, способные убивать, — это ещё не тупик.
+    const canAffordSeed = this.coins >= CONFIG.PUMPKIN.plantCost;
+    const hasDefense = this.countBuildings(TILE.SCARECROW) + this.countBuildings(TILE.TRAP) > 0;
+    const hasFreeStock = this.freeScarecrows > 0 || this.freeTraps > 0;
+    if (canAffordSeed || (hasDefense && this.coins >= CONFIG.TRAP.reloadCost) || hasFreeStock) {
+      this._stuckTimer = 0;
+      return;
+    }
+    this._stuckTimer = (this._stuckTimer || 0) + dt;
+    if (this._stuckTimer >= 8) {
+      this.lose('Поле пусто, а монет не хватает даже на семечко — тыквы защищать нечем.');
+    }
+  }
+
+  _updatePumpkins(dt) {
+    const W = CONFIG.COLS;
+    const times = CONFIG.PUMPKIN.growTimes;
+    for (let i = 0; i < this.grid.length; i++) {
+      const t = this.grid[i];
+      if (t.type !== TILE.PUMPKIN) continue;
+      if (t.stage >= STAGE.RIPE) continue;
+      t.grow += dt;
+      const need = times[t.stage] || 1;
+      while (t.stage < STAGE.RIPE && t.grow >= times[t.stage]) {
+        t.grow -= times[t.stage];
+        t.stage++;
+        t.seeded = true;
+        if (t.stage === STAGE.RIPE) {
+          const c = i % W, r = (i / W) | 0;
+          const p = Utils.tileCenter(c, r);
+          this.floats.push(new FloatingText(p.x, p.y - 16, 'Спелая!', '#b8f28a', { size: 14, life: 0.9, vy: -26 }));
+          Sound.play('grow');
+        }
+      }
+      if (t.stage >= STAGE.RIPE) t.grow = 0;
+    }
+  }
+
+  /** Помечает гусениц, находящихся в ауре пугал (inFear = true, slowMul = slowMul). */
+  _applyFearAuras() {
+    for (const c of this.caterpillars) {
+      if (c.dead) continue;
+      c.inFear = false;
+      c.slowMul = 1;
+    }
+    const W = CONFIG.COLS;
+    const ts = CONFIG.TILE;
+    for (let i = 0; i < this.grid.length; i++) {
+      const t = this.grid[i];
+      if (t.type !== TILE.SCARECROW) continue;
+      const scx = (i % W + 0.5) * ts, scy = ((i / W | 0) + 0.5) * ts;
+      const R = t.radius * ts;
+      for (const c of this.caterpillars) {
+        if (c.dead) continue;
+        if (Utils.dist(c.x, c.y, scx, scy) <= R) {
+          c.inFear = true;
+          c.slowMul = Math.min(c.slowMul, CONFIG.CAT.slowMul);
+        }
+      }
+    }
+  }
+
+  _updateScarecrows(dt) {
+    const W = CONFIG.COLS;
+    const ts = CONFIG.TILE;
+    for (let i = 0; i < this.grid.length; i++) {
+      const t = this.grid[i];
+      if (t.type !== TILE.SCARECROW) continue;
+      if (t.anim > 0) t.anim -= dt;
+      t.timer -= dt;
+      if (t.timer > 0) continue;
+      t.timer = t.period;
+      const scx = (i % W + 0.5) * ts, scy = ((i / W | 0) + 0.5) * ts;
+      const R = t.radius * ts;
+      // Ищем ближайших гусениц в радиусе (бьём всех в радиусе — «пугание» по площади).
+      let hitAny = false;
+      for (const c of this.caterpillars) {
+        if (c.dead) continue;
+        if (Utils.dist(c.x, c.y, scx, scy) <= R + c.bodyR * 0.5) {
+          c.scare(t.damage, CONFIG.SCARECROW.fleeTime);
+          hitAny = true;
+        }
+      }
+      if (hitAny) {
+        t.anim = 0.35;
+        Sound.play('hit');
+        // Кольцо «пугания».
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * CONFIG.TAU;
+          this.particles.push(new Particle(scx + Math.cos(a) * R * 0.3, scy + Math.sin(a) * R * 0.3, {
+            vx: Math.cos(a) * R * 0.9, vy: Math.sin(a) * R * 0.9,
+            life: 0.35, size: 2.5, gravity: 0, color: 'rgba(255,225,120,0.85)',
+          }));
+        }
+      }
+    }
+  }
+
+  _updateTraps(dt) {
+    const W = CONFIG.COLS;
+    const ts = CONFIG.TILE;
+    for (let i = 0; i < this.grid.length; i++) {
+      const t = this.grid[i];
+      if (t.type !== TILE.TRAP) continue;
+      if (t.anim > 0) t.anim -= dt;
+      // Капкан срабатывает автоматически при наступании гусеницы на тайл (или касании).
+      if (t.charges <= 0) {
+        // Нет зарядов — перезаряжается сам по таймеру.
+        if (t.reloadTimer > 0) {
+          t.reloadTimer -= dt;
+          if (t.reloadTimer <= 0) { t.charges = 1; t.reloadTimer = 0; }
+        }
+        continue;
+      }
+      const tcx = (i % W + 0.5) * ts, tcy = ((i / W | 0) + 0.5) * ts;
+      const half = ts * 0.5;
+      for (const c of this.caterpillars) {
+        if (c.dead) continue;
+        // Наступила: центр гусеницы в пределах тайла (с небольшим допуском).
+        // Исключение: гусеница в собственном тайле ловушки после срабатывания не
+        // «дожимает» остальные заряды — она уже вытолкнута (`_ejectFromTile`) и уходит.
+        if (Math.abs(c.x - tcx) <= half + 4 && Math.abs(c.y - tcy) <= half + 4) {
+          // Срабатывание!
+          t.charges--;
+          t.anim = 0.45;
+          const dmg = t.damage;
+          c.stunFor(CONFIG.TRAP.stunTime);
+          Sound.play('trap');
+          this.addShake(0.12);
+          for (let k = 0; k < 8; k++) {
+            this.particles.push(new Particle(tcx, tcy, {
+              vx: (Math.random() - 0.5) * 180, vy: -30 - Math.random() * 120,
+              life: 0.5, size: 2 + Math.random() * 3, gravity: 280, shape: 'square',
+              color: Math.random() < 0.5 ? 'rgba(220,220,230,0.9)' : 'rgba(160,120,70,0.9)',
+            }));
+          }
+          c.damage(dmg, 'trap');
+          if (t.charges <= 0) t.reloadTimer = t.reload;
+          // После срабатывания тайл остаётся непроходимым (капкан на нём), так что гусеница
+          // «перепрыгнула» на тайл: если она жива — надо вытолкнуть её из ловушки,
+          // иначе она застрянет внутри непроходимого тайла. Сдвигаем на ближайший проходимый сосед.
+          if (!c.dead) this._ejectFromTile(c, i % W, (i / W | 0));
+          break; // один капкан — одна цель за срабатывание
+        }
+      }
+    }
+  }
+
+  /** Выталкивает гусеницу из непроходимого тайла (ловушки) на ближайший проходимый сосед. */
+  _ejectFromTile(cat, col, row) {
+    // Если гусеница и так на проходимом тайле — ничего не делаем.
+    const cur = this.tileAt(cat.col, cat.row);
+    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN)) return;
+    // Ищем ближайший проходимый тайл вокруг (по возрастанию расстояния от центра тайла капкана).
+    let best = null, bestD = Infinity;
+    for (let rad = 1; rad <= 3 && !best; rad++) {
+      for (let dr = -rad; dr <= rad; dr++) {
+        for (let dc = -rad; dc <= rad; dc++) {
+          if (Math.max(Math.abs(dc), Math.abs(dr)) !== rad) continue;
+          const nc = col + dc, nr = row + dr;
+          if (!Utils.inBounds(nc, nr)) continue;
+          const t = this.tileAt(nc, nr);
+          if (t.type !== TILE.EMPTY && t.type !== TILE.PUMPKIN) continue;
+          const p = Utils.tileCenter(nc, nr);
+          const d = Utils.dist(p.x, p.y, cat.x, cat.y);
+          if (d < bestD) { bestD = d; best = { x: p.x, y: p.y, c: nc, r: nr }; }
+        }
+      }
+    }
+    if (best) {
+      cat.x = best.x; cat.y = best.y;
+      for (const s of cat.segments) { s.x = best.x; s.y = best.y; }
+      // Пересчёт пути из новой позиции.
+      cat.pathVersion = -1;
+      cat.repathTimer = 0;
+    }
+  }
+}
+
+/* ===== 05_render.js ===== */
+// ============================================================================
+//  05_render.js — ОТРИСОВКА (canvas 2D): фон, тайлы, дерево, гусеницы, эффекты
+//  Статичный фон (трава + дерево) кэшируется в offscreen-canvas и рисуется
+//  одним drawImage — это главный залог 60 FPS при десятках гусениц.
+// ============================================================================
+
+const Render = (() => {
+  let canvas = null, ctx = null;
+  let bgCanvas = null;
+  const W = CONFIG.COLS * CONFIG.TILE; // 1024
+  const H = CONFIG.ROWS * CONFIG.TILE; // 640
+  const T = CONFIG.TILE;
+
+  // Палитра — в одном месте, чтобы легко подкрутить настроение.
+  const COL = {
+    grassA: '#7cb45a', grassB: '#74aa53',
+    grassDark: '#5c8f43', grassLight: '#96c76e',
+    soil: '#7a5a3a', soilDark: '#5b4028',
+    pumpkin: '#f08a24', pumpkinDark: '#c96511', pumpkinLight: '#ffb347',
+    stem: '#5d7c2a', leaf: '#6ea33d',
+    catA: '#6fbf3f', catB: '#3d8f2a', catBelly: '#c9e88a',
+    catFatA: '#4c9f62', catFatB: '#2c6b46', catFatBelly: '#b9dfa4',
+    wood: '#8a5a2b', woodDark: '#5e3b1a', woodLight: '#b07a3f',
+    metal: '#9aa4b0', metalDark: '#59626e', metalLight: '#d7dee6',
+    ink: '#2b2118',
+  };
+
+  function init(cv) {
+    canvas = cv;
+    ctx = canvas.getContext('2d');
+    buildBackground();
+    resize();
+    window.addEventListener('resize', resize);
+  }
+
+  /** Подгоняет физические пиксели canvas под размер на экране (с учётом DPR, но без фанатизма). */
+  function resize() {
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    // Логическое разрешение фиксировано (1024×640), физическое — по ширине на экране * dpr.
+    const targetW = Math.max(320, Math.round((rect.width || W) * dpr));
+    const targetH = Math.round(targetW * H / W);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+  }
+
+  /** Перевод координат указателя (clientX/Y) в логические координаты поля. */
+  function toWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return { x: -1, y: -1 };
+    return { x: (clientX - rect.left) / rect.width * W, y: (clientY - rect.top) / rect.height * H };
+  }
+
+  // -------------------------------------------------------------------------
+  //  СТАТИЧНЫЙ ФОН
+  // -------------------------------------------------------------------------
+  function buildBackground() {
+    bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W; bgCanvas.height = H;
+    const g = bgCanvas.getContext('2d');
+
+    // 1. Базовый травяной градиент
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, COL.grassA);
+    grad.addColorStop(1, COL.grassB);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+
+    // 2. Шахматка тайлов — мягко, чтобы читалась сетка, но не «клетка»
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        g.fillStyle = (c + r) % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.04)';
+        g.fillRect(c * T, r * T, T, T);
+      }
+    }
+
+    // 3. Травинки и цветочки (детерминированно по hash — картинка не «мигает»)
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        const isTree = CONFIG.TREE_TILES.some(t => t[0] === c && t[1] === r);
+        if (isTree) continue;
+        const n = 3 + Math.floor(Utils.hash(c, r, 1) * 3);
+        for (let i = 0; i < n; i++) {
+          const hx = Utils.hash(c, r, 10 + i), hy = Utils.hash(c, r, 20 + i);
+          const x = c * T + 6 + hx * (T - 12), y = r * T + 8 + hy * (T - 14);
+          const len = 4 + Utils.hash(c, r, 30 + i) * 5;
+          g.strokeStyle = i % 2 === 0 ? 'rgba(70,120,50,0.5)' : 'rgba(160,205,110,0.5)';
+          g.lineWidth = 1.4;
+          g.beginPath();
+          g.moveTo(x, y);
+          g.quadraticCurveTo(x + (hx - 0.5) * 4, y - len * 0.6, x + (hx - 0.5) * 7, y - len);
+          g.stroke();
+        }
+        // редкий цветок
+        if (Utils.hash(c, r, 2) > 0.86) {
+          const fx = c * T + 14 + Utils.hash(c, r, 3) * (T - 28);
+          const fy = r * T + 14 + Utils.hash(c, r, 4) * (T - 28);
+          g.fillStyle = 'rgba(255,250,235,0.85)';
+          for (let p = 0; p < 5; p++) {
+            const a = p / 5 * CONFIG.TAU;
+            g.beginPath(); g.arc(fx + Math.cos(a) * 2.6, fy + Math.sin(a) * 2.6, 1.8, 0, CONFIG.TAU); g.fill();
+          }
+          g.fillStyle = '#f2c94c';
+          g.beginPath(); g.arc(fx, fy, 1.7, 0, CONFIG.TAU); g.fill();
+        }
+      }
+    }
+
+    // 4. Тень/рамка по краю поля
+    const vg = g.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 1.05);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(20,40,10,0.28)');
+    g.fillStyle = vg;
+    g.fillRect(0, 0, W, H);
+
+    // 5. ДЕРЕВО (занимает тайлы 2×2 в левом верхнем углу)
+    drawTree(g);
+  }
+
+  function drawTree(g) {
+    // ВАЖНО: позиция дупла здесь должна совпадать с GameState.holePx (точка спавна
+    // гусениц = центр тайла дупла со смещением). Поэтому дерево не сдвигаем —
+    // иначе гусеницы будут вылезать «мимо» дупла.
+    // Тень под кроной
+    g.fillStyle = 'rgba(20,45,15,0.28)';
+    g.beginPath(); g.ellipse(78, 118, 86, 36, 0, 0, CONFIG.TAU); g.fill();
+
+    // Корни
+    g.fillStyle = COL.woodDark;
+    g.beginPath();
+    g.moveTo(36, 122); g.quadraticCurveTo(58, 106, 70, 104);
+    g.lineTo(102, 104); g.quadraticCurveTo(118, 108, 134, 122);
+    g.quadraticCurveTo(105, 132, 84, 128); g.quadraticCurveTo(60, 132, 36, 122);
+    g.closePath(); g.fill();
+
+    // Ствол
+    const trunkGrad = g.createLinearGradient(52, 40, 120, 120);
+    trunkGrad.addColorStop(0, COL.woodLight);
+    trunkGrad.addColorStop(0.45, COL.wood);
+    trunkGrad.addColorStop(1, COL.woodDark);
+    g.fillStyle = trunkGrad;
+    g.beginPath();
+    g.moveTo(56, 46);
+    g.bezierCurveTo(64, 70, 52, 94, 54, 112);
+    g.quadraticCurveTo(82, 124, 112, 112);
+    g.bezierCurveTo(112, 92, 102, 68, 108, 46);
+    g.closePath(); g.fill();
+
+    // Кора (штрихи)
+    g.strokeStyle = 'rgba(60,35,12,0.45)';
+    g.lineWidth = 2;
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const x = 60 + i * 8 + Utils.hash(i, 1, 5) * 3;
+      g.beginPath();
+      g.moveTo(x, 56 + Utils.hash(i, 2, 5) * 10);
+      g.quadraticCurveTo(x + (i % 2 ? 3 : -3), 80, x + (i % 2 ? -1 : 2), 104);
+      g.stroke();
+    }
+
+    // ДУПЛО — тёмный овал с ободком
+    const hx = CONFIG.HOLE.col * T + T * 0.32; // ≈ 84.5 — совпадает с GameState.holePx
+    const hy = CONFIG.HOLE.row * T + T * 0.58; // ≈ 101
+    g.fillStyle = '#6a4520';
+    g.beginPath(); g.ellipse(hx, hy, 19, 22, 0, 0, CONFIG.TAU); g.fill();
+    const holeGrad = g.createRadialGradient(hx, hy + 6, 2, hx, hy, 20);
+    holeGrad.addColorStop(0, '#120a04');
+    holeGrad.addColorStop(0.7, '#1d1108');
+    holeGrad.addColorStop(1, '#3a2410');
+    g.fillStyle = holeGrad;
+    g.beginPath(); g.ellipse(hx, hy, 15, 18, 0, 0, CONFIG.TAU); g.fill();
+    // блик по верхнему краю дупла
+    g.strokeStyle = 'rgba(255,210,140,0.25)';
+    g.lineWidth = 2;
+    g.beginPath(); g.ellipse(hx, hy, 15, 18, 0, Math.PI * 1.1, Math.PI * 1.85); g.stroke();
+
+    // Мох и грибочки у корней
+    g.fillStyle = '#5f9a3c';
+    g.beginPath(); g.ellipse(44, 122, 12, 5, -0.2, 0, CONFIG.TAU); g.fill();
+    g.beginPath(); g.ellipse(122, 120, 10, 4, 0.2, 0, CONFIG.TAU); g.fill();
+    drawMushroom(g, 38, 110, 1.0);
+    drawMushroom(g, 128, 108, 0.8);
+
+    // КРОНА: несколько перекрывающихся «клякс» от тёмной к светлой
+    const blobs = [
+      [12, 26, 34, '#3f7a2f'], [58, 14, 36, '#468533'], [100, 22, 34, '#3f7a2f'],
+      [26, 50, 36, '#4c8f37'], [72, 42, 38, '#528f39'], [114, 56, 28, '#3f7a2f'],
+      [2, 62, 24, '#3a732b'], [44, 28, 28, '#5b9e40'], [86, 26, 26, '#5b9e40'],
+    ];
+    for (const [x, y, r, col] of blobs) {
+      g.fillStyle = col;
+      g.beginPath(); g.arc(x, y, r, 0, CONFIG.TAU); g.fill();
+    }
+    // Световые блики на листве
+    g.fillStyle = 'rgba(150,205,95,0.45)';
+    for (let i = 0; i < 16; i++) {
+      const x = 8 + Utils.hash(i, 0, 9) * 126, y = 6 + Utils.hash(i, 1, 9) * 68;
+      g.beginPath(); g.ellipse(x, y, 7 + Utils.hash(i, 2, 9) * 6, 4 + Utils.hash(i, 3, 9) * 3, -0.5, 0, CONFIG.TAU); g.fill();
+    }
+    // Листочки по контуру
+    g.strokeStyle = 'rgba(40,85,30,0.5)';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 22; i++) {
+      const a = Utils.hash(i, 4, 9) * CONFIG.TAU;
+      const rr = 52 + Utils.hash(i, 5, 9) * 22;
+      const x = 68 + Math.cos(a) * rr, y = 34 + Math.sin(a) * rr * 0.72;
+      g.beginPath(); g.ellipse(x, y, 6, 3, a, 0, CONFIG.TAU); g.stroke();
+    }
+    // Редкие плоды-жёлуди в кроне
+    for (let i = 0; i < 3; i++) {
+      const x = 24 + i * 38 + Utils.hash(i, 6, 9) * 8, y = 34 + Utils.hash(i, 7, 9) * 30;
+      g.fillStyle = '#d9932f'; g.beginPath(); g.arc(x, y, 4, 0, CONFIG.TAU); g.fill();
+      g.fillStyle = '#7a4a1e'; g.beginPath(); g.ellipse(x, y - 4, 4, 2.2, 0, 0, CONFIG.TAU); g.fill();
+    }
+  }
+
+  function drawMushroom(g, x, y, s) {
+    g.fillStyle = '#f2e8d5';
+    g.fillRect(x - 2 * s, y - 4 * s, 4 * s, 7 * s);
+    g.fillStyle = '#d9483b';
+    g.beginPath(); g.ellipse(x, y - 5 * s, 8 * s, 5 * s, 0, Math.PI, 0); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.beginPath(); g.arc(x - 3 * s, y - 7 * s, 1.4 * s, 0, CONFIG.TAU); g.fill();
+    g.beginPath(); g.arc(x + 3 * s, y - 6 * s, 1.2 * s, 0, CONFIG.TAU); g.fill();
+  }
+
+  // -------------------------------------------------------------------------
+  //  ГЛАВНАЯ ОТРИСОВКА
+  // -------------------------------------------------------------------------
+  /**
+   * @param {GameState} game
+   * @param {object} ui { hover:{col,row}, pointer:{x,y}, selectedBuild, selectedTile, showAuras }
+   */
+  function draw(game, ui) {
+    if (!ctx) return;
+    const scaleX = canvas.width / W, scaleY = canvas.height / H;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Тряска экрана
+    let ox = 0, oy = 0;
+    if (game.shake > 0) {
+      const k = game.shake / game.shakeMax;
+      const amp = CONFIG.SHAKE_AMP * k;
+      ox = (Math.random() * 2 - 1) * amp;
+      oy = (Math.random() * 2 - 1) * amp;
+    }
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // 1. Фон
+    ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+    // 2. Ауры пугал (рисуем ПОД тайлами, полупрозрачно)
+    drawAuras(game, ui);
+
+    // 3. Тайлы (кроме дерева)
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        const t = game.grid[r * CONFIG.COLS + c];
+        if (t.type === TILE.TREE || t.type === TILE.EMPTY) continue;
+        if (t.type === TILE.PUMPKIN) drawPumpkinTile(c, r, t, game.time);
+        else if (t.type === TILE.SCARECROW) drawScarecrow(c, r, t, game.time);
+        else if (t.type === TILE.TRAP) drawTrap(c, r, t, game.time);
+      }
+    }
+
+    // 4. Подсветка выбранной постройки / наведения
+    drawTileHighlights(game, ui);
+
+    // 5. Гусеницы (сортируем по Y, чтобы перекрытие было естественным)
+    const cats = game.caterpillars;
+    const sorted = cats.slice().sort((a, b) => a.y - b.y);
+    for (const c of sorted) drawCaterpillar(c, game.time);
+
+    // 6. Частицы
+    for (const p of game.particles) drawParticle(p);
+
+    // 7. Всплывающие тексты
+    for (const f of game.floats) drawFloat(f);
+
+    // 8. Превью постройки под курсором
+    drawBuildPreview(game, ui);
+
+    ctx.restore();
+
+    // 9. Оверлеи-подсказки (не трясутся)
+    if (ui.selectedBuild) drawPreviewTooltip(game, ui);
+  }
+
+  // -------------------------------------------------------------------------
+  //  Ауры пугал и подсветка
+  // -------------------------------------------------------------------------
+  function drawAuras(game, ui) {
+    const sel = ui.selectedTile;
+    for (let i = 0; i < game.grid.length; i++) {
+      const t = game.grid[i];
+      if (t.type !== TILE.SCARECROW) continue;
+      const c = i % CONFIG.COLS, r = (i / CONFIG.COLS) | 0;
+      const cx = (c + 0.5) * T, cy = (r + 0.5) * T;
+      const R = t.radius * T;
+      const isSel = sel && sel.col === c && sel.row === r;
+      const pulse = 0.05 * Math.sin(game.time * 2.5 + i);
+      const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R);
+      g.addColorStop(0, isSel ? 'rgba(255,240,160,0.16)' : 'rgba(255,235,150,0.07)');
+      g.addColorStop(0.75, isSel ? 'rgba(255,220,120,0.12)' : 'rgba(255,220,120,0.05)');
+      g.addColorStop(1, 'rgba(255,210,100,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, CONFIG.TAU); ctx.fill();
+      // Пунктирная граница ауры
+      ctx.save();
+      ctx.strokeStyle = isSel ? 'rgba(255,230,140,0.75)' : 'rgba(255,230,140,0.22)';
+      ctx.lineWidth = isSel ? 2 : 1.2;
+      ctx.setLineDash([6, 7]);
+      ctx.lineDashOffset = -game.time * 12;
+      ctx.beginPath(); ctx.arc(cx, cy, R + pulse * R, 0, CONFIG.TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawTileHighlights(game, ui) {
+    const sel = ui.selectedTile;
+    if (sel && sel.col >= 0) {
+      const t = game.tileAt(sel.col, sel.row);
+      if (t && (t.type === TILE.SCARECROW || t.type === TILE.TRAP)) {
+        const x = sel.col * T, y = sel.row * T;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillRect(x + 1, y + 1, T - 2, T - 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(x + 2, y + 2, T - 4, T - 4);
+        ctx.restore();
+      }
+    }
+    if (ui.hover && ui.hover.col >= 0 && ui.hover.row >= 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(ui.hover.col * T + 1.5, ui.hover.row * T + 1.5, T - 3, T - 3);
+      ctx.restore();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  ТЫКВА
+  // -------------------------------------------------------------------------
+  /** Рисует тыкву с центром (x,y) и радиусом R. stage 0..3, variant 0..1. */
+  function drawPumpkinShape(g, x, y, R, stage, variant, t, opts) {
+    opts = opts || {};
+    const wob = opts.wobble || 0;
+    // Цвет: незрелая — зеленовато-жёлтая, спелая — оранжевая
+    const ripe = stage === STAGE.RIPE;
+    let body, dark, light;
+    if (stage === STAGE.SEED) { body = '#9cbf5f'; dark = '#6d8f3e'; light = '#c7e08c'; }
+    else if (stage === STAGE.SMALL) { body = '#a9c94f'; dark = '#7a9a35'; light = '#d2e98a'; }
+    else if (stage === STAGE.MEDIUM) { body = '#d9b23e'; dark = '#a37f26'; light = '#f4dc82'; }
+    else { body = variant > 0.5 ? '#f2952f' : '#ec8624'; dark = '#bf5f10'; light = '#ffc063'; }
+
+    // Тень
+    g.fillStyle = 'rgba(20,40,10,0.22)';
+    g.beginPath(); g.ellipse(x, y + R * 0.78, R * 1.05, R * 0.34, 0, 0, CONFIG.TAU); g.fill();
+
+    // Стебель и лиана
+    g.strokeStyle = COL.stem; g.lineWidth = Math.max(2, R * 0.16); g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(x, y - R * 0.85);
+    g.quadraticCurveTo(x + R * 0.25, y - R * 1.25, x + R * 0.55, y - R * 1.15);
+    g.stroke();
+    if (R > 10) {
+      g.fillStyle = COL.leaf;
+      g.beginPath(); g.ellipse(x - R * 0.05, y - R * 0.15, R * 0.5, R * 0.32, -0.6, 0, CONFIG.TAU); g.fill();
+    }
+
+    // Тело: 5 долек-«шаров»
+    const lobes = 5;
+    for (let i = 0; i < lobes; i++) {
+      const a = (i / lobes) * Math.PI - Math.PI / 2; // веер от -90° до +90°
+      const lx = x + Math.cos(a) * R * 0.56;
+      const ly = y + Math.sin(a) * R * 0.12;
+      const lr = R * (0.52 + 0.18 * Math.cos(a));
+      const gr = g.createRadialGradient(lx - lr * 0.25, ly - lr * 0.3, lr * 0.1, lx, ly, lr);
+      gr.addColorStop(0, light);
+      gr.addColorStop(0.55, body);
+      gr.addColorStop(1, dark);
+      g.fillStyle = gr;
+      g.beginPath(); g.ellipse(lx, ly, lr * 0.72, lr, 0, 0, CONFIG.TAU); g.fill();
+    }
+    // Центральная долька поверх, чтобы сгладить стыки
+    const cg = g.createRadialGradient(x - R * 0.2, y - R * 0.3, R * 0.1, x, y, R * 0.95);
+    cg.addColorStop(0, light);
+    cg.addColorStop(0.6, body);
+    cg.addColorStop(1, dark);
+    g.fillStyle = cg;
+    g.beginPath(); g.ellipse(x, y, R * 0.78, R * 0.92, 0, 0, CONFIG.TAU); g.fill();
+
+    // Бороздки
+    g.strokeStyle = 'rgba(120,60,10,0.28)';
+    g.lineWidth = Math.max(1, R * 0.055);
+    for (let i = -1; i <= 1; i++) {
+      g.beginPath();
+      g.moveTo(x + i * R * 0.42, y - R * 0.82);
+      g.quadraticCurveTo(x + i * R * 0.62, y, x + i * R * 0.42, y + R * 0.82);
+      g.stroke();
+    }
+    // Черешок
+    g.fillStyle = '#6b4a1e';
+    g.beginPath(); g.ellipse(x, y - R * 0.92, R * 0.16, R * 0.26, 0, 0, CONFIG.TAU); g.fill();
+
+    // Блик
+    g.fillStyle = 'rgba(255,255,255,0.28)';
+    g.beginPath(); g.ellipse(x - R * 0.34, y - R * 0.4, R * 0.22, R * 0.34, -0.5, 0, CONFIG.TAU); g.fill();
+
+    // Звёздочка у спелой
+    if (ripe && !opts.carried) {
+      const tw = 0.5 + 0.5 * Math.sin((t || 0) * 4 + variant * 10);
+      g.save();
+      g.translate(x + R * 0.85, y - R * 0.85);
+      g.rotate((t || 0) * 0.8);
+      g.fillStyle = 'rgba(255,245,170,' + (0.45 + 0.5 * tw) + ')';
+      star(g, 0, 0, R * 0.32, R * 0.13, 4);
+      g.fill();
+      g.restore();
+    }
+  }
+
+  function star(g, x, y, R, r, n) {
+    g.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const a = (i / (n * 2)) * CONFIG.TAU - Math.PI / 2;
+      const rr = i % 2 === 0 ? R : r;
+      const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+      if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.closePath();
+  }
+
+  function drawPumpkinTile(c, r, tile, time) {
+    const p = Utils.tileCenter(c, r);
+    // Вспаханная земля под тыквой
+    ctx.fillStyle = 'rgba(110,80,45,0.35)';
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + T * 0.30, T * 0.38, T * 0.15, 0, 0, CONFIG.TAU); ctx.fill();
+
+    if (tile.stage === STAGE.SEED) {
+      // Росток из земли
+      const sw = 0.65 + 0.35 * Math.min(1, tile.grow / Math.max(0.1, CONFIG.PUMPKIN.growTimes[0]));
+      ctx.fillStyle = COL.soil;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + T * 0.22, T * 0.2, T * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
+      ctx.strokeStyle = COL.stem; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y + T * 0.2); ctx.quadraticCurveTo(p.x - 2, p.y + T * 0.05, p.x + 2, p.y - T * 0.08 * sw); ctx.stroke();
+      ctx.fillStyle = COL.leaf;
+      ctx.beginPath(); ctx.ellipse(p.x - 7 * sw, p.y - T * 0.06 * sw, 8 * sw, 5 * sw, -0.6, 0, CONFIG.TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(p.x + 8 * sw, p.y - T * 0.08 * sw, 8 * sw, 5 * sw, 0.6, 0, CONFIG.TAU); ctx.fill();
+      // Прогресс роста — тонкая дуга
+      drawGrowRing(p.x, p.y + T * 0.34, tile, STAGE.SEED);
+      return;
+    }
+    const R = tile.stage === STAGE.SMALL ? T * 0.20 : tile.stage === STAGE.MEDIUM ? T * 0.30 : T * 0.37;
+    const bob = tile.stage === STAGE.RIPE ? Math.sin(time * 2 + c + r) * 1.2 : 0;
+    drawPumpkinShape(ctx, p.x, p.y + T * 0.06 + bob, R, tile.stage, tile.variant, time);
+    if (tile.stage < STAGE.RIPE) drawGrowRing(p.x, p.y + T * 0.40, tile, tile.stage);
+  }
+
+  /** Кольцо прогресса роста под тыквой (сектора от 0 до 1 стадии). */
+  function drawGrowRing(x, y, tile, stage) {
+    const need = CONFIG.PUMPKIN.growTimes[stage] || 1;
+    const prog = Utils.clamp(tile.grow / need, 0, 1);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, CONFIG.TAU); ctx.stroke();
+    ctx.strokeStyle = stage >= 2 ? '#ffd54a' : '#c8ef7a';
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + CONFIG.TAU * prog); ctx.stroke();
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  //  ПУГАЛО
+  // -------------------------------------------------------------------------
+  function drawScarecrow(c, r, tile, time) {
+    const p = Utils.tileCenter(c, r);
+    const sway = Math.sin(time * 2.2 + c * 1.7) * 0.035;
+    const hit = tile.anim > 0 ? tile.anim / 0.35 : 0; // 1 → 0 при «пугании»
+    ctx.save();
+    ctx.translate(p.x, p.y + T * 0.34);
+    // Тень
+    ctx.fillStyle = 'rgba(20,40,10,0.25)';
+    ctx.beginPath(); ctx.ellipse(0, 2, T * 0.26, T * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.rotate(sway);
+    const s = 1 + hit * 0.12;
+
+    // Столб
+    ctx.fillStyle = COL.wood;
+    ctx.fillRect(-4, -T * 0.72, 8, T * 0.74);
+    ctx.fillStyle = COL.woodDark;
+    ctx.fillRect(2, -T * 0.72, 3, T * 0.74);
+
+    // Перекладина
+    ctx.fillStyle = COL.wood;
+    ctx.fillRect(-T * 0.30, -T * 0.50, T * 0.60, 7);
+
+    // Рукава-солома
+    ctx.strokeStyle = '#e3c25a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    for (const dir of [-1, 1]) {
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(dir * (T * 0.29), -T * 0.47 + 3);
+        ctx.lineTo(dir * (T * 0.40), -T * 0.47 + 3 + i * 5 + Math.sin(time * 5 + i) * 1.5);
+        ctx.stroke();
+      }
+    }
+
+    // Куртка (мешковина)
+    ctx.fillStyle = '#5b7fb5';
+    ctx.beginPath();
+    ctx.moveTo(-T * 0.18, -T * 0.52);
+    ctx.lineTo(T * 0.18, -T * 0.52);
+    ctx.lineTo(T * 0.21, -T * 0.22);
+    ctx.lineTo(-T * 0.21, -T * 0.22);
+    ctx.closePath(); ctx.fill();
+    // заплатка
+    ctx.fillStyle = '#c98a4b';
+    ctx.fillRect(-T * 0.13, -T * 0.40, T * 0.11, T * 0.09);
+    // пуговицы
+    ctx.fillStyle = '#f5e6b8';
+    ctx.beginPath(); ctx.arc(0, -T * 0.42, 2.2, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -T * 0.32, 2.2, 0, CONFIG.TAU); ctx.fill();
+
+    // Голова
+    ctx.fillStyle = '#e8c98f';
+    ctx.beginPath(); ctx.arc(0, -T * 0.64, T * 0.155 * s, 0, CONFIG.TAU); ctx.fill();
+    // Глаза-крестики / точки
+    ctx.fillStyle = COL.ink;
+    ctx.beginPath(); ctx.arc(-5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    // Улыбка
+    ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, -T * 0.62, 5.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    // Румянец
+    ctx.fillStyle = 'rgba(220,90,70,0.35)';
+    ctx.beginPath(); ctx.arc(-9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+
+    // Шляпа
+    ctx.fillStyle = '#7b5a2c';
+    ctx.beginPath(); ctx.ellipse(0, -T * 0.76, T * 0.24, T * 0.065, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.fillStyle = '#8f6a36';
+    ctx.beginPath();
+    ctx.moveTo(-T * 0.13, -T * 0.77);
+    ctx.quadraticCurveTo(-T * 0.11, -T * 0.99, 0, -T * 0.97);
+    ctx.quadraticCurveTo(T * 0.11, -T * 0.99, T * 0.13, -T * 0.77);
+    ctx.closePath(); ctx.fill();
+    // Лента на шляпе — цвет/количество полосок по уровню
+    const lvl = tile.level || 1;
+    ctx.fillStyle = lvl >= 4 ? '#e94f37' : lvl === 3 ? '#d98a2b' : lvl === 2 ? '#4f9ad9' : '#c9b37a';
+    ctx.fillRect(-T * 0.128, -T * 0.84, T * 0.256, 5);
+    // Звёздочки уровня над шляпой
+    drawLevelStars(p.x, p.y - T * 0.52 - T * 0.34, lvl, CONFIG.SCARECROW.maxLevel);
+
+    ctx.restore();
+
+    // Вспышка при пугании
+    if (hit > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,240,150,' + (hit * 0.9) + ')';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y - T * 0.2, T * 0.30 + (1 - hit) * T * 0.35, 0, CONFIG.TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawLevelStars(x, y, lvl, max) {
+    if (!lvl || lvl <= 1) return;
+    const n = lvl, gap = 11;
+    const startX = x - (n - 1) * gap / 2;
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = 'rgba(80,50,0,0.6)';
+      ctx.lineWidth = 1;
+      star(ctx, startX + i * gap, y, 5, 2.2, 5);
+      ctx.fill(); ctx.stroke();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  ЛОВУШКА-КАПКАН
+  // -------------------------------------------------------------------------
+  function drawTrap(c, r, tile, time) {
+    const p = Utils.tileCenter(c, r);
+    const armed = tile.charges > 0;
+    const snap = tile.anim > 0 ? Math.sin((1 - tile.anim / 0.45) * Math.PI) : 0; // 0→1→0 при срабатывании
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Земляная ямка
+    ctx.fillStyle = 'rgba(70,50,30,0.45)';
+    ctx.beginPath(); ctx.ellipse(0, T * 0.14, T * 0.42, T * 0.22, 0, 0, CONFIG.TAU); ctx.fill();
+
+    // Деревянное основание (круг)
+    ctx.fillStyle = COL.woodDark;
+    ctx.beginPath(); ctx.ellipse(0, T * 0.12, T * 0.38, T * 0.19, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.fillStyle = COL.wood;
+    ctx.beginPath(); ctx.ellipse(0, T * 0.08, T * 0.36, T * 0.17, 0, 0, CONFIG.TAU); ctx.fill();
+    // доски
+    ctx.strokeStyle = 'rgba(50,30,10,0.4)'; ctx.lineWidth = 1.5;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath(); ctx.moveTo(i * T * 0.18, T * 0.08 - T * 0.15); ctx.lineTo(i * T * 0.18, T * 0.08 + T * 0.15); ctx.stroke();
+    }
+
+    // Челюсти: 2 дуги с зубьями. При взводе раскрыты, при срабатывании схлопываются.
+    const openAngle = armed ? 0.9 + Math.sin(time * 3 + c) * 0.04 + slipOffset(tile) : 0.12;
+    const half = (openAngle * (1 - snap * 0.85)) * 0.9;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(0, T * 0.06);
+      ctx.rotate(side * half);
+      // Дуга челюсти
+      ctx.strokeStyle = armed ? COL.metal : '#7c848e';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, T * 0.28, side > 0 ? -Math.PI * 0.85 : Math.PI * 0.15, side > 0 ? -Math.PI * 0.15 : Math.PI * 0.85, side < 0);
+      ctx.stroke();
+      // Зубья
+      ctx.fillStyle = armed ? COL.metalLight : '#a7aeb6';
+      for (let i = 0; i < 5; i++) {
+        const a = (side > 0 ? -Math.PI * 0.8 : -Math.PI * 0.2) + (i / 4) * (-side * Math.PI * 0.6);
+        // Позиция на дуге — проще через параметр
+        const ang = side > 0 ? (-Math.PI * 0.8 + (i / 4) * Math.PI * 0.6) : (Math.PI * 0.2 + (i / 4) * Math.PI * 0.6);
+        void a;
+        const bx = Math.cos(ang) * T * 0.28, by = Math.sin(ang) * T * 0.28;
+        ctx.beginPath();
+        ctx.moveTo(bx - 3, by - 3);
+        ctx.lineTo(bx + Math.cos(ang) * 9, by + Math.sin(ang) * 9);
+        ctx.lineTo(bx + 3, by + 3);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Пружина в центре
+    ctx.fillStyle = armed ? '#8a949f' : '#5e666f';
+    ctx.beginPath(); ctx.arc(0, T * 0.08, 6, 0, CONFIG.TAU); ctx.fill();
+    ctx.fillStyle = armed ? '#ffd54a' : '#6b4a1e';
+    ctx.beginPath(); ctx.arc(0, T * 0.08, 2.6, 0, CONFIG.TAU); ctx.fill();
+
+    // Звёздочки уровня
+    drawLevelStars(0, -T * 0.40, tile.level || 1, CONFIG.TRAP.maxLevel);
+
+    ctx.restore();
+
+    // Индикатор зарядов/перезарядки внизу тайла
+    const barW = T * 0.56, barH = 6;
+    const bx = p.x - barW / 2, by = p.y + T * 0.33;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    roundRect(ctx, bx - 1, by - 1, barW + 2, barH + 2, 4); ctx.fill();
+    if (armed) {
+      // деления по зарядам
+      for (let i = 0; i < tile.capacity; i++) {
+        const w = barW / tile.capacity;
+        ctx.fillStyle = i < tile.charges ? '#ffd54a' : 'rgba(255,255,255,0.15)';
+        roundRect(ctx, bx + i * w + 1, by + 1, w - 2, barH - 2, 2); ctx.fill();
+      }
+    } else {
+      // полоса перезарядки + компактная пиктограмма над капканом (без длинного текста,
+      // чтобы надписи не налезали на соседние тайлы)
+      const prog = tile.reload > 0 ? 1 - tile.reloadTimer / tile.reload : 1;
+      ctx.fillStyle = '#5a9bd8';
+      roundRect(ctx, bx + 1, by + 1, Math.max(2, (barW - 2) * Utils.clamp(prog, 0, 1)), barH - 2, 2); ctx.fill();
+      // маленькие песочные часики (рисуем примитивами — без зависимости от шрифтовых эмодзи)
+      // и оставшееся время до автоперезарядки
+      const left = Math.max(0, Math.ceil(tile.reloadTimer || 0)) + 'с';
+      ctx.save();
+      ctx.font = 'bold 11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(20,15,8,0.85)'; ctx.lineWidth = 3;
+      ctx.strokeText(left, p.x + 4, p.y - T * 0.30);
+      ctx.fillStyle = '#bfe4ff';
+      ctx.fillText(left, p.x + 4, p.y - T * 0.30);
+      drawHourglass(ctx, p.x - 13, p.y - T * 0.30, 6.5);
+      ctx.restore();
+    }
+  }
+
+  /** Небольшое дрожание взведённой ловушки, чтобы она «читалась» как активная. */
+  function slipOffset(tile) {
+    return tile.charges > 0 ? Math.sin(tile.caughtTimer || 0) : 0;
+  }
+
+  /** Мини-песочные часики (пиктограмма перезарядки). */
+  function drawHourglass(g, x, y, s) {
+    g.save();
+    g.translate(x, y);
+    g.fillStyle = 'rgba(20,15,8,0.85)';
+    g.fillRect(-s * 0.9 - 1, -s - 1, s * 1.8 + 2, 3.2);      // верхняя перекладина
+    g.fillRect(-s * 0.9 - 1, s - 2.2, s * 1.8 + 2, 3.2);     // нижняя перекладина
+    g.fillStyle = '#bfe4ff';
+    g.beginPath();
+    g.moveTo(-s * 0.75, -s + 1); g.lineTo(s * 0.75, -s + 1);
+    g.lineTo(s * 0.12, 0); g.lineTo(s * 0.75, s - 1);
+    g.lineTo(-s * 0.75, s - 1); g.lineTo(-s * 0.12, 0);
+    g.closePath(); g.fill();
+    g.fillStyle = '#ffd54a';                                  // песок внизу
+    g.beginPath();
+    g.moveTo(-s * 0.45, s - 2); g.lineTo(s * 0.45, s - 2); g.lineTo(0, s * 0.25);
+    g.closePath(); g.fill();
+    g.restore();
+  }
+
+  function roundRect(g, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // -------------------------------------------------------------------------
+  //  ГУСЕНИЦА
+  // -------------------------------------------------------------------------
+  function drawCaterpillar(cat, time) {
+    const bodyCol = cat.fat ? COL.catFatA : COL.catA;
+    const darkCol = cat.fat ? COL.catFatB : COL.catB;
+    const bellyCol = cat.fat ? COL.catFatBelly : COL.catBelly;
+    const r = cat.bodyR;
+
+    // Тень под гусеницей
+    ctx.fillStyle = 'rgba(20,40,10,0.25)';
+    ctx.beginPath(); ctx.ellipse(cat.x, cat.y + r * 0.7, r * 1.5, r * 0.6, 0, 0, CONFIG.TAU); ctx.fill();
+
+    // Тело: от хвоста к голове (чтобы голова была поверх)
+    for (let i = cat.segments.length - 1; i >= 0; i--) {
+      const seg = cat.segments[i];
+      const k = i / (cat.segments.length - 1); // 0 — голова, 1 — хвост
+      const rr = r * (1 - k * 0.42) * (0.92 + 0.08 * Math.sin(cat.wobble + i * 1.1));
+      // Перпендикулярное покачивание — «гусеничная волна»
+      const wave = Math.sin(cat.speedAnim * 0.9 + i * 1.25) * rr * 0.14;
+      const ang = Math.atan2(seg.y - (cat.segments[Math.max(0, i - 1)].y), seg.x - (cat.segments[Math.max(0, i - 1)].x));
+      const nx = -Math.sin(ang) * wave, ny = Math.cos(ang) * wave;
+      const sx = seg.x + nx, sy = seg.y + ny;
+
+      // Лапки (только у живых, не в стане — по бокам)
+      if (i < cat.segments.length - 1) {
+        const legSwing = Math.sin(cat.speedAnim * 1.8 + i * 1.9) * rr * 0.35;
+        ctx.strokeStyle = darkCol;
+        ctx.lineWidth = Math.max(1.5, rr * 0.22);
+        ctx.lineCap = 'round';
+        const px = -Math.cos(ang) * rr * 0.7, py = -Math.sin(ang) * rr * 0.7; // вбок
+        ctx.beginPath();
+        ctx.moveTo(sx - px * 0.8, sy - py * 0.8);
+        ctx.lineTo(sx - px * 1.25 + (Math.cos(ang) * legSwing), sy - py * 1.25 + (Math.sin(ang) * legSwing));
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(sx + px * 0.8, sy + py * 0.8);
+        ctx.lineTo(sx + px * 1.25 - (Math.cos(ang) * legSwing), sy + py * 1.25 - (Math.sin(ang) * legSwing));
+        ctx.stroke();
+      }
+
+      // Сегмент
+      const gr = ctx.createRadialGradient(sx - rr * 0.3, sy - rr * 0.35, rr * 0.1, sx, sy, rr);
+      gr.addColorStop(0, cat.hitFlash > 0 ? '#ffffff' : bellyCol);
+      gr.addColorStop(0.45, cat.hitFlash > 0 ? '#ffe0e0' : bodyCol);
+      gr.addColorStop(1, darkCol);
+      ctx.fillStyle = gr;
+      ctx.beginPath(); ctx.arc(sx, sy, rr, 0, CONFIG.TAU); ctx.fill();
+      // Поперечная полоска
+      if (i > 0 && i < cat.segments.length - 1) {
+        ctx.strokeStyle = 'rgba(30,80,20,0.35)';
+        ctx.lineWidth = Math.max(1, rr * 0.16);
+        ctx.beginPath(); ctx.arc(sx, sy, rr * 0.72, ang - 1.2, ang + 1.2); ctx.stroke();
+      }
+    }
+
+    // Голова
+    const head = cat.segments[0];
+    const ha = cat.angle;
+    const hr = r * 1.05;
+    // Рожки/усики
+    ctx.strokeStyle = darkCol; ctx.lineWidth = Math.max(1.5, hr * 0.16); ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      const a = ha + s * 0.55;
+      const bx = head.x + Math.cos(a) * hr * 0.8, by = head.y + Math.sin(a) * hr * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a) * hr * 0.7, by + Math.sin(a) * hr * 0.7);
+      ctx.stroke();
+      ctx.fillStyle = '#f2d15a';
+      ctx.beginPath(); ctx.arc(bx + Math.cos(a) * hr * 0.78, by + Math.sin(a) * hr * 0.78, hr * 0.18, 0, CONFIG.TAU); ctx.fill();
+    }
+    const hg = ctx.createRadialGradient(head.x - hr * 0.3, head.y - hr * 0.35, hr * 0.1, head.x, head.y, hr);
+    hg.addColorStop(0, cat.hitFlash > 0 ? '#ffffff' : bellyCol);
+    hg.addColorStop(0.5, cat.hitFlash > 0 ? '#ffe0e0' : bodyCol);
+    hg.addColorStop(1, darkCol);
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(head.x, head.y, hr, 0, CONFIG.TAU); ctx.fill();
+
+    // Глаза (смотрят по направлению движения, косят при панике)
+    const ex = Math.cos(ha), ey = Math.sin(ha);
+    const px = -ey, py = ex; // перпендикуляр
+    for (const s of [-1, 1]) {
+      const bx = head.x + ex * hr * 0.42 + px * s * hr * 0.42;
+      const by = head.y + ey * hr * 0.42 + py * s * hr * 0.42;
+      ctx.fillStyle = cat.panic > 0 ? '#fff6c2' : '#ffffff';
+      ctx.beginPath(); ctx.arc(bx, by, hr * 0.30, 0, CONFIG.TAU); ctx.fill();
+      ctx.fillStyle = '#1c2a12';
+      const look = cat.mode === 'carry' ? 0.05 : 0.10;
+      ctx.beginPath(); ctx.arc(bx + ex * hr * look * 1.4, by + ey * hr * look * 1.4, hr * 0.15, 0, CONFIG.TAU); ctx.fill();
+      if (cat.inFear) {
+        // бровки домиком — испуг
+        ctx.strokeStyle = '#1c2a12'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(bx - px * s * 3 - ex * 2, by - py * s * 3 - ey * 2);
+        ctx.lineTo(bx + px * s * 3 - ex * 2, by + py * s * 3 - ey * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Тыква на спине, если несёт
+    if (cat.carrying) {
+      const carrySeg = cat.segments[Math.min(2, cat.segments.length - 1)];
+      const cr = r * (cat.fat ? 1.25 : 1.15);
+      const wob = Math.sin(cat.speedAnim * 0.9) * 2;
+      drawPumpkinShape(ctx, carrySeg.x, carrySeg.y - cr * 0.95 + wob, cr, cat.carrying.stage, cat.carrying.variant, time, { carried: true });
+      // лямки
+      ctx.strokeStyle = 'rgba(90,60,30,0.7)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(carrySeg.x - cr * 0.6, carrySeg.y - cr * 0.2); ctx.lineTo(carrySeg.x - cr * 0.3, carrySeg.y + r * 0.4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(carrySeg.x + cr * 0.6, carrySeg.y - cr * 0.2); ctx.lineTo(carrySeg.x + cr * 0.3, carrySeg.y + r * 0.4); ctx.stroke();
+    }
+
+    // Полоска HP (если повреждена или жирная)
+    if (cat.hp < cat.maxHp || cat.fat) {
+      const bw = Math.max(28, r * 3.2), bh = 5;
+      const bx = cat.x - bw / 2, by = cat.y - hr - 16;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 3); ctx.fill();
+      const frac = Utils.clamp(cat.hp / cat.maxHp, 0, 1);
+      ctx.fillStyle = frac > 0.55 ? '#7ed957' : frac > 0.28 ? '#ffd54a' : '#ff5a47';
+      roundRect(ctx, bx, by, bw * frac, bh, 2.5); ctx.fill();
+    }
+
+    // Стан (капкан): звёздочки над головой
+    if (cat.stun > 0) {
+      for (let i = 0; i < 3; i++) {
+        const a = time * 5 + i * (CONFIG.TAU / 3);
+        ctx.fillStyle = '#ffe066';
+        star(ctx, head.x + Math.cos(a) * 15, head.y - hr - 12 + Math.sin(a) * 4, 4.5, 1.8, 4);
+        ctx.fill();
+      }
+    }
+    // Испуг/паника: капелька пота
+    if (cat.panic > 0 && cat.stun <= 0) {
+      ctx.fillStyle = 'rgba(130,200,255,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(head.x + hr * 0.9, head.y - hr * 1.1);
+      ctx.quadraticCurveTo(head.x + hr * 1.45, head.y - hr * 0.6, head.x + hr * 0.9, head.y - hr * 0.45);
+      ctx.quadraticCurveTo(head.x + hr * 0.35, head.y - hr * 0.6, head.x + hr * 0.9, head.y - hr * 1.1);
+      ctx.fill();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  ЧАСТИЦЫ И ТЕКСТ
+  // -------------------------------------------------------------------------
+  function drawParticle(p) {
+    const a = Utils.clamp(p.life / p.maxLife, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    if (p.shape === 'square') {
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    } else {
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * a), 0, CONFIG.TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawFloat(f) {
+    const a = Utils.clamp(f.life / (f.maxLife * 0.5), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '800 ' + f.size + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(30,20,10,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  //  ПРЕВЬЮ ПОСТРОЙКИ ПОД КУРСОРОМ
+  // -------------------------------------------------------------------------
+  function drawBuildPreview(game, ui) {
+    if (!ui.selectedBuild || !ui.hover || ui.hover.col < 0) return;
+    const { col, row } = ui.hover;
+    if (!Utils.inBounds(col, row)) return;
+    const chk = game.canPlace(ui.selectedBuild, col, row);
+    const x = col * T, y = row * T;
+    const p = Utils.tileCenter(col, row);
+
+    ctx.save();
+    // Подсветка тайла
+    ctx.fillStyle = chk.ok ? 'rgba(120,255,120,0.30)' : 'rgba(255,70,60,0.32)';
+    ctx.fillRect(x, y, T, T);
+    ctx.strokeStyle = chk.ok ? '#8dff8d' : '#ff5a4f';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x + 2, y + 2, T - 4, T - 4);
+
+    // Призрак постройки
+    ctx.globalAlpha = 0.75;
+    if (ui.selectedBuild === 'scarecrow') {
+      // радиус ауры
+      const R = CONFIG.SCARECROW.levels[0].radius * T;
+      ctx.strokeStyle = chk.ok ? 'rgba(255,240,150,0.85)' : 'rgba(255,120,100,0.7)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, CONFIG.TAU); ctx.stroke();
+      ctx.setLineDash([]);
+      drawScarecrow(col, row, { level: 1, anim: 0 }, game.time);
+    } else if (ui.selectedBuild === 'trap') {
+      drawTrap(col, row, { level: 1, charges: 1, capacity: 1, reload: 1, reloadTimer: 0, anim: 0 }, game.time);
+    } else if (ui.selectedBuild === 'pumpkin') {
+      drawPumpkinShape(ctx, p.x, p.y + T * 0.06, T * 0.2, STAGE.SEED === 0 ? 0 : 1, 0.5, game.time);
+    }
+    ctx.restore();
+  }
+
+  function drawPreviewTooltip(game, ui) {
+    if (!ui.selectedBuild || !ui.hover || ui.hover.col < 0) return;
+    const { col, row } = ui.hover;
+    if (!Utils.inBounds(col, row)) return;
+    const chk = game.canPlace(ui.selectedBuild, col, row);
+    let text = chk.ok ? 'Можно поставить' : chk.reason;
+    let color = chk.ok ? '#b8f28a' : '#ff9a8f';
+    if (chk.ok) {
+      const price = game.priceOf(ui.selectedBuild);
+      if (price === 0) text = 'Бесплатно (запас) — можно ставить';
+      else text = 'Можно поставить · ' + price + ' ' + Utils.plural(price, 'монета', 'монеты', 'монет');
+    }
+    const p = Utils.tileCenter(col, row);
+    ctx.save();
+    ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    const tw = ctx.measureText(text).width + 20;
+    let bx = p.x - tw / 2;
+    let by = p.y - T * 0.5 - 34;
+    bx = Utils.clamp(bx, 6, W - tw - 6);
+    if (by < 6) by = p.y + T * 0.5 + 8;
+    ctx.fillStyle = 'rgba(20,16,10,0.88)';
+    roundRect(ctx, bx, by, tw, 28, 8); ctx.fill();
+    ctx.strokeStyle = chk.ok ? 'rgba(150,240,130,0.7)' : 'rgba(255,110,95,0.8)';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, bx, by, tw, 28, 8); ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx + 10, by + 15);
+    ctx.restore();
+  }
+
+  return { init, resize, toWorld, draw, LOGICAL_W: W, LOGICAL_H: H };
+})();
+
+/* ===== 06_ui.js ===== */
+// ============================================================================
+//  06_ui.js — ИНТЕРФЕЙС: HUD, магазин, панель улучшения, тултипы, экраны
+//  Весь DOM-интерфейс игры. Рендер-цикл обновляет canvas, UI — панели.
+// ============================================================================
+
+const UI = (() => {
+  const $ = (id) => document.getElementById(id);
+  let els = {};
+  let currentGame = null;      // ссылка на активную GameState
+  let tooltipTimer = null;
+  let toastList = [];
+
+  // Информация о действиях магазина: название, клавиша, описание для тултипа.
+  const SHOP_INFO = {
+    scarecrow: {
+      name: 'Пугало', key: '1',
+      desc: 'Пугает гусениц в радиусе: они замедляются, не могут брать тыквы и периодически получают урон. Не пропускает гусениц сквозь себя.',
+    },
+    trap: {
+      name: 'Ловушка', key: '2',
+      desc: 'Капкан срабатывает, когда гусеница наступает: большой урон и обездвиживание. Ограниченное число зарядов, потом перезаряжается.',
+    },
+    pumpkin: {
+      name: 'Посадить тыкву', key: '3',
+      desc: 'Сажает семечко. Через ~24 сек тыква созреет и её можно продать за 18 монет. Гусеницы охотятся на тыквы — используй их как приманку.',
+    },
+    upgrade: {
+      name: 'Улучшить выбранное', key: '4',
+      desc: 'Улучшает выбранное пугало или ловушку (клик по ним на поле). Каждый уровень усиливает эффект.',
+    },
+    sell: {
+      name: 'Продать спелые', key: '5',
+      desc: 'Продаёт все спелые тыквы на поле. Недозрелые продать нельзя.',
+    },
+  };
+
+  function init() {
+    els = {
+      hudCoins: $('hudCoins'),
+      hudStolen: $('hudStolen'),
+      hudAlive: $('hudAlive'),
+      hudWave: $('hudWave'),
+      hudWaveTimer: $('hudWaveTimer'),
+      btnPause: $('btnPause'),
+      btnRestart: $('btnRestart'),
+      btnMute: $('btnMute'),
+      btnHelp: $('btnHelp'),
+      shop: $('shop'),
+      btnScarecrow: $('btnScarecrow'),
+      btnTrap: $('btnTrap'),
+      btnPumpkin: $('btnPumpkin'),
+      btnUpgrade: $('btnUpgrade'),
+      btnSell: $('btnSell'),
+      priceScarecrow: $('priceScarecrow'),
+      priceTrap: $('priceTrap'),
+      pricePumpkin: $('pricePumpkin'),
+      priceUpgrade: $('priceUpgrade'),
+      sellCount: $('sellCount'),
+      inspect: $('inspect'),
+      inspectTitle: $('inspectTitle'),
+      inspectDesc: $('inspectDesc'),
+      inspectStats: $('inspectStats'),
+      inspectActions: $('inspectActions'),
+      tooltip: $('tooltip'),
+      toasts: $('toasts'),
+      overlayStart: $('overlayStart'),
+      overlayEnd: $('overlayEnd'),
+      overlayPause: $('overlayPause'),
+      endTitle: $('endTitle'),
+      endSubtitle: $('endSubtitle'),
+      endStats: $('endStats'),
+      btnStart: $('btnStart'),
+      btnAgain: $('btnAgain'),
+      btnResume: $('btnResume'),
+      btnPauseRestart: $('btnPauseRestart'),
+    };
+
+    // --- Кнопки HUD ---
+    els.btnPause.addEventListener('click', () => Game.togglePause());
+    els.btnRestart.addEventListener('click', () => Game.restart());
+    els.btnMute.addEventListener('click', () => {
+      const m = Sound.toggleMute();
+      els.btnMute.textContent = m ? '🔇' : '🔊';
+      els.btnMute.title = m ? 'Звук выключен (нажмите, чтобы включить)' : 'Звук включён';
+    });
+    els.btnHelp.addEventListener('click', () => Game.showHelp());
+
+    // --- Магазин ---
+    els.btnScarecrow.addEventListener('click', () => Game.selectBuild('scarecrow'));
+    els.btnTrap.addEventListener('click', () => Game.selectBuild('trap'));
+    els.btnPumpkin.addEventListener('click', () => Game.selectBuild('pumpkin'));
+    els.btnUpgrade.addEventListener('click', () => Game.upgradeSelected());
+    els.btnSell.addEventListener('click', () => Game.sellAllRipe());
+
+    // --- Тултипы магазина ---
+    for (const key of ['scarecrow', 'trap', 'pumpkin', 'upgrade', 'sell']) {
+      const btn = 'btn' + key.charAt(0).toUpperCase() + key.slice(1);
+      const el = els[btn];
+      if (!el) continue;
+      const show = (e) => { showTooltip(e.currentTarget, SHOP_INFO[key].desc); };
+      const hide = () => hideTooltip();
+      el.addEventListener('mouseenter', show);
+      el.addEventListener('mouseleave', hide);
+      el.addEventListener('focus', show);
+      el.addEventListener('blur', hide);
+    }
+
+    // --- Экраны ---
+    els.btnStart.addEventListener('click', () => {
+      // Кнопка на экране справки: «Продолжить игру» — если партия уже идёт, иначе «Начать оборону».
+      const g = currentGame;
+      if (g && g.status === 'playing' && els.btnStart.dataset.mode === 'resume') Game.resumeFromHelp();
+      else Game.start();
+    });
+    els.btnAgain.addEventListener('click', () => Game.restart());
+    els.btnResume.addEventListener('click', () => Game.togglePause());
+    els.btnPauseRestart.addEventListener('click', () => Game.restart());
+
+    els.btnMute.textContent = Sound.isMuted() ? '🔇' : '🔊';
+  }
+
+  /** Привязка к новой партии (после start/restart). */
+  function bind(game) {
+    currentGame = game;
+    hideInspect();
+    hideTooltip();
+    els.toasts.innerHTML = '';
+    els.overlayStart.classList.add('hidden');
+    els.overlayEnd.classList.add('hidden');
+    els.overlayPause.classList.add('hidden');
+    refreshHud();
+    refreshShop();
+  }
+
+  // -------------------------------------------------------------------------
+  //  HUD
+  // -------------------------------------------------------------------------
+  function refreshHud() {
+    const g = currentGame;
+    if (!g) return;
+    els.hudCoins.textContent = Math.floor(g.coins);
+    els.hudStolen.textContent = g.stolen + '/' + CONFIG.THIEF_LIMIT;
+    els.hudStolen.parentElement.classList.toggle('danger', g.stolen >= CONFIG.THIEF_LIMIT - 2);
+    const alive = g.aliveCount();
+    els.hudAlive.textContent = alive + '/' + CONFIG.CATERPILLAR_LIMIT;
+    els.hudAlive.parentElement.classList.toggle('danger', alive >= CONFIG.CATERPILLAR_LIMIT * 0.75);
+    els.hudWave.textContent = Math.min(g.waveIndex + 1, CONFIG.WAVES.length) + '/' + CONFIG.WAVES.length;
+    els.btnPause.textContent = Game.isPaused() ? '▶ Продолжить' : '⏸ Пауза';
+  }
+
+  /** Лёгкое обновление таймера волны / счётчиков (вызывается из цикла, но дёшево). */
+  function tickHud() {
+    const g = currentGame;
+    if (!g) return;
+    // Таймер до следующей волны или остаток волны
+    if (g.status === 'playing' && !g.waveActive) {
+      els.hudWaveTimer.textContent = 'до волны: ' + Math.max(0, Math.ceil(g.waveTimer)) + ' с';
+    } else if (g.status === 'playing') {
+      const left = g.spawnQueue.length + g.surgeQueue;
+      els.hudWaveTimer.textContent = left > 0 ? 'спавн: осталось ' + left : 'гусеницы на поле: ' + g.aliveCount();
+    } else {
+      els.hudWaveTimer.textContent = '';
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  Магазин
+  // -------------------------------------------------------------------------
+  function refreshShop() {
+    const g = currentGame;
+    if (!g) return;
+
+    const scPrice = g.priceOf('scarecrow');
+    const trPrice = g.priceOf('trap');
+    const pkPrice = g.priceOf('pumpkin');
+
+    els.priceScarecrow.textContent = scPrice === 0 ? 'Бесплатно' : scPrice + ' 🪙';
+    els.priceScarecrow.classList.toggle('free', scPrice === 0);
+    els.priceTrap.textContent = trPrice === 0 ? 'Бесплатно' : trPrice + ' 🪙';
+    els.priceTrap.classList.toggle('free', trPrice === 0);
+    els.pricePumpkin.textContent = pkPrice + ' 🪙';
+
+    els.btnScarecrow.classList.toggle('active', g.selectedBuild === 'scarecrow');
+    els.btnTrap.classList.toggle('active', g.selectedBuild === 'trap');
+    els.btnPumpkin.classList.toggle('active', g.selectedBuild === 'pumpkin');
+    els.btnScarecrow.classList.toggle('disabled', g.coins < scPrice);
+    els.btnTrap.classList.toggle('disabled', g.coins < trPrice);
+    els.btnPumpkin.classList.toggle('disabled', g.coins < pkPrice);
+
+    // Улучшение
+    const sel = g.selectedTile;
+    let upInfo = null;
+    if (sel && sel.col >= 0) upInfo = g.getUpgradeInfo(sel.col, sel.row);
+    if (upInfo && !upInfo.max) {
+      els.priceUpgrade.textContent = upInfo.cost + ' 🪙';
+      els.btnUpgrade.classList.toggle('disabled', g.coins < upInfo.cost);
+      els.btnUpgrade.classList.remove('no-target');
+    } else if (upInfo && upInfo.max) {
+      els.priceUpgrade.textContent = 'МАКС';
+      els.btnUpgrade.classList.add('disabled');
+    } else {
+      els.priceUpgrade.textContent = '—';
+      els.btnUpgrade.classList.add('disabled');
+    }
+    els.btnUpgrade.classList.toggle('active', !!upInfo && !upInfo.max && g.coins >= upInfo.cost);
+
+    // Продажа
+    const ripe = g.countRipePumpkins();
+    els.sellCount.textContent = ripe > 0 ? '×' + ripe + ' (+' + (ripe * CONFIG.PUMPKIN.sellPrices[STAGE.RIPE]) + ' 🪙)' : 'нет спелых';
+    els.btnSell.classList.toggle('disabled', ripe === 0);
+  }
+
+  // -------------------------------------------------------------------------
+  //  Панель выбранной постройки
+  // -------------------------------------------------------------------------
+  function showInspect(col, row) {
+    const g = currentGame;
+    if (!g) return;
+    const t = g.tileAt(col, row);
+    if (!t) { hideInspect(); return; }
+    if (t.type !== TILE.SCARECROW && t.type !== TILE.TRAP) { hideInspect(); return; }
+
+    els.inspect.classList.remove('hidden');
+    const isSc = t.type === TILE.SCARECROW;
+    const maxLvl = isSc ? CONFIG.SCARECROW.maxLevel : CONFIG.TRAP.maxLevel;
+    els.inspectTitle.textContent = (isSc ? 'Пугало' : 'Ловушка') + ' · ур. ' + t.level + '/' + maxLvl;
+    els.inspectDesc.textContent = isSc
+      ? 'Замедляет гусениц в радиусе и не даёт им брать тыквы. Каждые ' + t.period.toFixed(2) + ' с пугает всех в радиусе.'
+      : 'Срабатывает при наступании гусеницы: урон и обездвиживание на ' + CONFIG.TRAP.stunTime + ' с. Зарядов: ' + t.charges + '/' + t.capacity + '.';
+
+    // Статы текущего и следующего уровня
+    const rows = [];
+    if (isSc) {
+      const cur = CONFIG.SCARECROW.levels[t.level - 1];
+      const nxt = CONFIG.SCARECROW.levels[t.level] || null;
+      rows.push(['Радиус', cur.radius.toFixed(1) + ' тайла' + (nxt ? ' → ' + nxt.radius.toFixed(1) : '')]);
+      rows.push(['Урон', cur.damage + (nxt ? ' → ' + nxt.damage : '')]);
+      rows.push(['Период', cur.period.toFixed(2) + ' с' + (nxt ? ' → ' + nxt.period.toFixed(2) : '')]);
+    } else {
+      const cur = CONFIG.TRAP.levels[t.level - 1];
+      const nxt = CONFIG.TRAP.levels[t.level] || null;
+      rows.push(['Урон', cur.damage + (nxt ? ' → ' + nxt.damage : '')]);
+      rows.push(['Заряды', cur.capacity + (nxt ? ' → ' + nxt.capacity : '')]);
+      rows.push(['Перезарядка', cur.reload + ' с' + (nxt ? ' → ' + nxt.reload + ' с' : '')]);
+    }
+    els.inspectStats.innerHTML = rows.map(([k, v]) => '<div class="stat-row"><span>' + k + '</span><b>' + v + '</b></div>').join('');
+
+    // Кнопки действий
+    const info = g.getUpgradeInfo(col, row);
+    let html = '';
+    if (info && !info.max) {
+      const can = g.coins >= info.cost;
+      html += '<button class="btn primary" id="btnInspectUpgrade" ' + (can ? '' : 'disabled') + '>⬆ Улучшить · ' + info.cost + ' 🪙</button>';
+    } else {
+      html += '<div class="inspect-max">Максимальный уровень</div>';
+    }
+    if (!isSc) {
+      html += '<button class="btn" id="btnInspectReload">🔁 Перезарядить · ' + CONFIG.TRAP.reloadCost + ' 🪙</button>';
+    }
+    html += '<button class="btn danger-ghost" id="btnInspectDemolish">✖ Снести (возврат 50%)</button>';
+    els.inspectActions.innerHTML = html;
+
+    const upBtn = document.getElementById('btnInspectUpgrade');
+    if (upBtn) upBtn.addEventListener('click', () => { g.upgradeAt(col, row); showInspect(col, row); refreshHud(); refreshShop(); });
+    const relBtn = document.getElementById('btnInspectReload');
+    if (relBtn) relBtn.addEventListener('click', () => { g.reloadTrap(col, row); showInspect(col, row); refreshHud(); refreshShop(); });
+    const demBtn = document.getElementById('btnInspectDemolish');
+    if (demBtn) demBtn.addEventListener('click', () => { g.demolishAt(col, row); hideInspect(); Game.clearSelection(); refreshHud(); refreshShop(); });
+  }
+
+  function hideInspect() {
+    if (els.inspect) els.inspect.classList.add('hidden');
+  }
+
+  // -------------------------------------------------------------------------
+  //  Тултипы
+  // -------------------------------------------------------------------------
+  function showTooltip(anchor, text) {
+    if (!els.tooltip) return;
+    els.tooltip.textContent = text;
+    els.tooltip.classList.remove('hidden');
+    const r = anchor.getBoundingClientRect();
+    const tr = els.tooltip.getBoundingClientRect();
+    let left = r.left + r.width / 2 - tr.width / 2;
+    let top = r.top - tr.height - 10;
+    if (top < 8) top = r.bottom + 10;
+    left = Utils.clamp(left, 8, window.innerWidth - tr.width - 8);
+    els.tooltip.style.left = left + 'px';
+    els.tooltip.style.top = top + 'px';
+  }
+  function hideTooltip() {
+    if (els.tooltip) els.tooltip.classList.add('hidden');
+  }
+
+  // -------------------------------------------------------------------------
+  //  Тост-уведомления
+  // -------------------------------------------------------------------------
+  function toast(text, color) {
+    if (!els.toasts) return;
+    const div = document.createElement('div');
+    div.className = 'toast';
+    div.textContent = text;
+    if (color) div.style.borderColor = color, div.style.color = color;
+    els.toasts.appendChild(div);
+    // Ограничим число одновременно видимых
+    while (els.toasts.children.length > 4) els.toasts.removeChild(els.toasts.firstChild);
+    setTimeout(() => {
+      div.classList.add('fade');
+      setTimeout(() => { if (div.parentNode) div.parentNode.removeChild(div); }, 400);
+    }, 2400);
+  }
+
+  // -------------------------------------------------------------------------
+  //  Экраны: старт / пауза / финал
+  // -------------------------------------------------------------------------
+  function showStartHidden() {
+    els.overlayStart.classList.add('hidden');
+  }
+  /** Текст кнопки на стартовом экране: «Начать» или «Продолжить» (если открыта справка поверх партии). */
+  function btnStartDefault() { if (els.btnStart) { els.btnStart.textContent = '▶ Начать оборону'; els.btnStart.dataset.mode = 'start'; } }
+  function btnStartResume() { if (els.btnStart) { els.btnStart.textContent = '▶ Продолжить игру'; els.btnStart.dataset.mode = 'resume'; } }
+  function showPauseOverlay(show) {
+    els.overlayPause.classList.toggle('hidden', !show);
+  }
+  function showStart() {
+    els.overlayStart.classList.remove('hidden');
+    els.overlayEnd.classList.add('hidden');
+    els.overlayPause.classList.add('hidden');
+  }
+
+  function showEnd(win) {
+    const g = currentGame;
+    els.overlayEnd.classList.remove('hidden');
+    els.endTitle.textContent = win ? '🏆 Победа!' : '💀 Поражение';
+    els.endTitle.className = 'end-title ' + (win ? 'win' : 'lose');
+    els.endSubtitle.textContent = win
+      ? 'Все гусеницы уничтожены — тыквы спасены!'
+      : (g.loseReason || 'Гусеницы одолели.');
+    const mins = Math.floor(g.time / 60), secs = Math.floor(g.time % 60);
+    const stats = [
+      ['Время партии', mins + ' мин ' + String(secs).padStart(2, '0') + ' с'],
+      ['Убито гусениц', g.totalKilled],
+      ['Украдено тыкв', g.stolen + ' / ' + CONFIG.THIEF_LIMIT],
+      ['Продано тыкв', g.totalSold],
+      ['Заработано монет', g.coinsEarned],
+      ['Потрачено монет', g.coinsSpent],
+      ['Отбито волн', Math.min(g.waveIndex + (win ? 0 : 0), CONFIG.WAVES.length) + ' / ' + CONFIG.WAVES.length],
+    ];
+    els.endStats.innerHTML = stats.map(([k, v]) => '<div class="stat-row"><span>' + k + '</span><b>' + v + '</b></div>').join('');
+  }
+
+  return {
+    init, bind, refreshHud, tickHud, refreshShop,
+    showInspect, hideInspect, toast, showTooltip, hideTooltip,
+    showStart, showStartHidden, btnStartDefault, btnStartResume, showPauseOverlay, showEnd,
+    get currentGame() { return currentGame; },
+    get els() { return els; }, // геттер: объект els заполняется в init() позже
+  };
+})();
+
+/* ===== 07_main.js ===== */
+// ============================================================================
+//  07_main.js — КОНТРОЛЛЕР ИГРЫ, ВВОД, ИГРОВОЙ ЦИКЛ
+//  Здесь: связка GameState ↔ Render ↔ UI, обработка pointer/keyboard,
+//  requestAnimationFrame + accumulator (dt = 1/60), пауза при потере фокуса.
+// ============================================================================
+
+const Game = (() => {
+  let state = null;          // активная GameState
+  let canvas = null;
+  let started = false;       // игрок нажал «Начать»
+  let paused = false;
+  let rafId = 0;
+  let lastTime = 0;
+  let acc = 0;
+
+  // UI-состояние указателя
+  const ui = {
+    hover: { col: -1, row: -1 },
+    pointer: { x: -1, y: -1 },
+    selectedBuild: null,
+    selectedTile: { col: -1, row: -1 },
+  };
+
+  // -------------------------------------------------------------------------
+  //  ЖИЗНЕННЫЙ ЦИКЛ
+  // -------------------------------------------------------------------------
+  function init() {
+    canvas = document.getElementById('gameCanvas');
+    Render.init(canvas);
+    UI.init();
+    bindInput();
+
+    // Показать стартовый экран; фон за ним — статичная карта-превью.
+    state = new GameState();
+    state.status = 'menu';
+    UI.bind(state);      // HUD/магазин берут значения из CONFIG через состояние
+    UI.showStart();
+    UI.showPauseOverlay(false);
+    UI.els.hudWaveTimer.textContent = '';
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  /** Нажать «Начать» на стартовом экране. Если партия уже идёт — это «Продолжить» после справки. */
+  function start() {
+    Sound.unlock();
+    // Экран финала уже показан: «Начать» на нём не должно тихо перезапускать партию —
+    // для этого есть отдельная кнопка «Играть заново» (btnAgain → restart()).
+    if (state && (state.status === 'win' || state.status === 'lose')) return;
+    if (started && state && state.status === 'playing') {
+      // Справку открывали поверх идущей партии — просто возвращаемся в игру.
+      paused = false;
+      UI.showStartHidden();
+      UI.showPauseOverlay(false);
+      lastTime = performance.now();
+      acc = 0;
+      UI.refreshHud();
+      UI.btnStartDefault();
+      return;
+    }
+    started = true;
+    paused = false;
+    restartInternal(false);
+  }
+
+  /** Продолжить идущую партию (используется кнопкой «Продолжить игру» на экране справки). */
+  function resumeFromHelp() {
+    if (!started || !state || state.status !== 'playing') return;
+    paused = false;
+    UI.showStartHidden();
+    UI.showPauseOverlay(false);
+    lastTime = performance.now();
+    acc = 0;
+    UI.refreshHud();
+  }
+
+  /** Кнопка «?» в HUD: показать справку, поставив игру на паузу (если она идёт). */
+  function showHelp() {
+    // После финала справку поверх экрана победы/поражения не открываем:
+    // там уже есть кнопка «Играть заново», а два оверлея перекрывали бы друг друга.
+    if (state && (state.status === 'win' || state.status === 'lose')) return;
+    if (started && state && state.status === 'playing' && !paused) {
+      paused = true;
+      UI.refreshHud();
+    }
+    UI.showStart();
+    UI.btnStartResume();
+  }
+
+  /** Рестарт: новая партия без перезагрузки страницы. */
+  function restart() {
+    Sound.unlock();
+    Sound.reset();
+    started = true;
+    paused = false;
+    restartInternal(true);
+  }
+
+  function restartInternal(announce) {
+    Sound.reset();
+    state = new GameState();
+    state.waveTimer = CONFIG.WAVES[0].startDelay;
+    state.status = 'playing';
+    ui.selectedBuild = null;
+    ui.selectedTile = { col: -1, row: -1 };
+    acc = 0;
+    lastTime = performance.now();
+    UI.showPauseOverlay(false);
+    UI.bind(state);
+    UI.btnStartDefault();
+    UI.toast('Волна 1 начнётся через ' + CONFIG.WAVES[0].startDelay + ' сек. Ставь защиту!', '#ffe9a8');
+    if (announce) UI.toast('Новая партия началась', '#b8f28a');
+  }
+
+  function togglePause() {
+    if (!started || !state || state.status !== 'playing') return;
+    paused = !paused;
+    UI.showPauseOverlay(paused);
+    UI.refreshHud();
+    if (!paused) lastTime = performance.now();
+  }
+
+  function isPaused() { return paused; }
+
+  // -------------------------------------------------------------------------
+  //  ВВОД (pointer events — мышь, тач, перо)
+  // -------------------------------------------------------------------------
+  function bindInput() {
+    // Указатель над полем: обновляем hover-тайл.
+    const updateHover = (clientX, clientY) => {
+      const w = Render.toWorld(clientX, clientY);
+      ui.pointer.x = w.x; ui.pointer.y = w.y;
+      const col = Math.floor(w.x / CONFIG.TILE), row = Math.floor(w.y / CONFIG.TILE);
+      if (Utils.inBounds(col, row)) { ui.hover.col = col; ui.hover.row = row; }
+      else { ui.hover.col = -1; ui.hover.row = -1; }
+    };
+
+    canvas.addEventListener('pointermove', (e) => {
+      updateHover(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return; // только ЛКМ/касание
+      Sound.unlock();
+      updateHover(e.clientX, e.clientY);
+      if (e.pointerType === 'touch') {
+        // На таче: первый тап по тайлу с выбранной постройкой сразу ставит,
+        // иначе — выбирает. Это удобнее, чем «наведи-и-нажми».
+      }
+      handleClick(ui.hover.col, ui.hover.row);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      ui.hover.col = -1; ui.hover.row = -1;
+    });
+    // Отключаем контекстное меню на canvas, чтобы долгий тап не мешал.
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Клавиатура: 1–5 — действия, P/Esc — пауза, R — рестарт, M — mute.
+    window.addEventListener('keydown', (e) => {
+      const k = e.key;
+      if (k === 'Escape') {
+        if (ui.selectedBuild || ui.selectedTile.col >= 0) { clearSelection(); UI.hideInspect(); }
+        else togglePause();
+        e.preventDefault();
+        return;
+      }
+      if (k === 'p' || k === 'P' || k === 'з' || k === 'З') { togglePause(); e.preventDefault(); return; }
+      if (k === 'r' || k === 'R' || k === 'к' || k === 'К') {
+        if (started) restart();
+        e.preventDefault();
+        return;
+      }
+      if (k === 'm' || k === 'M' || k === 'ь' || k === 'Ь') {
+        const m = Sound.toggleMute();
+        UI.els.btnMute.textContent = m ? '🔇' : '🔊';
+        e.preventDefault();
+        return;
+      }
+      if (!started || !state || state.status !== 'playing') return;
+      if (k === '1') selectBuild('scarecrow');
+      else if (k === '2') selectBuild('trap');
+      else if (k === '3') selectBuild('pumpkin');
+      else if (k === '4') upgradeSelected();
+      else if (k === '5') sellAllRipe();
+      else if (k === ' ') { togglePause(); e.preventDefault(); }
+    });
+
+    // Пауза при потере фокуса вкладки / сворачивании окна.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (started && state && state.status === 'playing' && !paused) {
+          paused = true;
+          UI.showPauseOverlay(true);
+          UI.refreshHud();
+        }
+      } else {
+        // При возврате не прыгаем во времени вперёд: сбрасываем аккумулятор.
+        lastTime = performance.now();
+        acc = 0;
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (started && state && state.status === 'playing' && !paused) {
+        paused = true;
+        UI.showPauseOverlay(true);
+        UI.refreshHud();
+      }
+    });
+    window.addEventListener('focus', () => { lastTime = performance.now(); });
+  }
+
+  /** Клик/тап по тайлу поля. */
+  function handleClick(col, row) {
+    if (!started || !state || state.status !== 'playing' || paused) return;
+    if (!Utils.inBounds(col, row)) return;
+
+    // 1. Режим постройки: пытаемся поставить.
+    if (ui.selectedBuild) {
+      const kind = ui.selectedBuild;
+      const placed = state.place(kind, col, row);
+      if (placed) {
+        // После постановки оставляем режим, если хватает денег/запаса, иначе снимаем.
+        const nextPrice = state.priceOf(kind);
+        if (state.coins < nextPrice) {
+          ui.selectedBuild = null;
+        }
+        UI.refreshShop();
+      }
+      UI.refreshHud();
+      return;
+    }
+
+    // 2. Клик по постройке — открыть панель улучшения.
+    const t = state.tileAt(col, row);
+    if (!t) return;
+    if (t.type === TILE.SCARECROW || t.type === TILE.TRAP) {
+      if (ui.selectedTile.col === col && ui.selectedTile.row === row) {
+        // Повторный клик по той же постройке — снять выделение.
+        clearSelection(); UI.hideInspect(); return;
+      }
+      ui.selectedTile = { col, row };
+      UI.showInspect(col, row);
+      UI.refreshShop();
+      return;
+    }
+
+    // 3. Клик по тыкве — продать, если спелая.
+    if (t.type === TILE.PUMPKIN) {
+      if (t.stage === STAGE.RIPE) {
+        clearSelection(); UI.hideInspect();
+        const got = state.sellPumpkin(col, row);
+        if (got > 0) { UI.refreshHud(); UI.refreshShop(); }
+      } else {
+        const names = ['Семечко', 'Росток', 'Созревает', 'Спелая'];
+        const need = CONFIG.PUMPKIN.growTimes[t.stage];
+        UI.toast(names[t.stage] + ': до следующей стадии ' + Math.max(0, Math.ceil(need - t.grow)) + ' с. Продать можно только спелую.', '#ffe9a8');
+        Sound.play('error');
+      }
+      return;
+    }
+
+    // 4. Клик по пустому тайлу — снять выделение.
+    if (t.type === TILE.EMPTY || t.type === TILE.TREE) {
+      clearSelection(); UI.hideInspect();
+      UI.refreshShop();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  ДЕЙСТВИЯ ИГРОКА (магазин / горячие клавиши)
+  // -------------------------------------------------------------------------
+  function selectBuild(kind) {
+    if (!started || !state || state.status !== 'playing' || paused) return;
+    if (ui.selectedBuild === kind) { ui.selectedBuild = null; UI.refreshShop(); return; }
+    const price = state.priceOf(kind);
+    if (state.coins < price) {
+      UI.toast('Не хватает монет: нужно ' + price, '#ff8a80');
+      Sound.play('error');
+      return;
+    }
+    ui.selectedBuild = kind;
+    ui.selectedTile = { col: -1, row: -1 };
+    UI.hideInspect();
+    UI.refreshShop();
+  }
+
+  function upgradeSelected() {
+    if (!started || !state || state.status !== 'playing' || paused) return;
+    if (ui.selectedBuild) {
+      UI.toast('Сначала выбери постройку на поле (клик по пугалу или ловушке), затем жми «Улучшить»', '#ffe9a8');
+      Sound.play('error');
+      return;
+    }
+    const sel = ui.selectedTile;
+    if (sel.col < 0) {
+      UI.toast('Клик по пугалу или ловушке на поле, чтобы выбрать и улучшить', '#ffe9a8');
+      Sound.play('error');
+      return;
+    }
+    const ok = state.upgradeAt(sel.col, sel.row);
+    if (ok) UI.showInspect(sel.col, sel.row);
+    UI.refreshHud();
+    UI.refreshShop();
+  }
+
+  function sellAllRipe() {
+    if (!started || !state || state.status !== 'playing' || paused) return;
+    const res = state.sellAllRipe();
+    if (res.count === 0) {
+      UI.toast('Нет спелых тыкв для продажи', '#ffe9a8');
+      Sound.play('error');
+      return;
+    }
+    UI.toast('Продано тыкв: ' + res.count + ' · +' + res.coins + ' монет', '#ffd54a');
+    UI.refreshHud();
+    UI.refreshShop();
+  }
+
+  function clearSelection() {
+    ui.selectedBuild = null;
+    ui.selectedTile = { col: -1, row: -1 };
+    UI.refreshShop();
+  }
+
+  // -------------------------------------------------------------------------
+  //  ИГРОВОЙ ЦИКЛ
+  // -------------------------------------------------------------------------
+  function frame(now) {
+    rafId = requestAnimationFrame(frame);
+    let elapsed = (now - lastTime) / 1000;
+    lastTime = now;
+    if (!isFinite(elapsed) || elapsed < 0) elapsed = 0;
+    // Защита от «прыжка» времени после сворачивания окна.
+    if (elapsed > 0.25) elapsed = 0.25;
+
+    const dt = CONFIG.FIXED_DT;
+    acc += elapsed;
+
+    if (state && state.status === 'playing' && !paused && started) {
+      let steps = 0;
+      while (acc >= dt && steps < CONFIG.MAX_STEPS_PER_FRAME) {
+        state.update(dt);
+        acc -= dt;
+        steps++;
+        if (state.status !== 'playing') { acc = 0; break; }
+      }
+      // Если не успели «догнать» — сбрасываем долг, чтобы не было спирали смерти.
+      if (acc > dt * CONFIG.MAX_STEPS_PER_FRAME) acc = 0;
+    } else {
+      // В меню/паузе/финале симуляция стоит, но всплывающие тексты и частицы
+      // на экране финала могут догорать — обновляем их отдельно (без логики).
+      if (state && state.status !== 'playing') {
+        const sdt = Math.min(elapsed, 0.05);
+        for (let i = state.floats.length - 1; i >= 0; i--) { state.floats[i].update(sdt); if (state.floats[i].dead) state.floats.splice(i, 1); }
+        for (let i = state.particles.length - 1; i >= 0; i--) { state.particles[i].update(sdt); if (state.particles[i].dead) state.particles.splice(i, 1); }
+        if (state.shake > 0) state.shake = Math.max(0, state.shake - sdt);
+        state.time += sdt;
+      }
+    }
+
+    // Отрисовка
+    if (state) {
+      Render.draw(state, {
+        hover: ui.hover,
+        pointer: ui.pointer,
+        selectedBuild: (state.status === 'playing' && !paused && started) ? ui.selectedBuild : null,
+        selectedTile: (state.status === 'playing' && started) ? ui.selectedTile : null,
+      });
+      UI.tickHud();
+    }
+  }
+
+  // Публичный API для UI/звука/консоли
+  return {
+    init, start, restart, togglePause, isPaused, showHelp, resumeFromHelp,
+    selectBuild, upgradeSelected, sellAllRipe, clearSelection,
+    // ---- «Статический» доступ к активной партии -------------------------
+    // Модули pathfinding (02_core) и сущности (03_entities) обращаются к Game.grid /
+    // Game.tileAt() / Game.addParticle() — так у игры всегда один источник правды,
+    // а при рестарте достаточно подменить state.
+    get state() { return state; },
+    get grid() { return state ? state.grid : []; },
+    get gridVersion() { return state ? state.gridVersion : 0; },
+    tileAt(col, row) { return state ? state.tileAt(col, row) : null; },
+    addParticle(x, y, opts) { if (state) state.addParticle(x, y, opts); },
+    addFloat(x, y, text, color, opts) { if (state) state.addFloat(x, y, text, color, opts); },
+    addShake(t) { if (state) state.addShake(t); },
+    // События мира, которые гусеницы (03_entities) адресуют через Game.*
+    takePumpkin(col, row) { return state ? state.takePumpkin(col, row) : null; },
+    dropPumpkinNear(x, y, data, col, row) { return state ? state.dropPumpkinNear(x, y, data, col, row) : false; },
+    onPumpkinGrabbed(cat) { if (state) state.onPumpkinGrabbed(cat); },
+    onCaterpillarDamaged(cat, amount) { if (state) state.onCaterpillarDamaged(cat, amount); },
+    onCaterpillarDied(cat, source) { if (state) state.onCaterpillarDied(cat, source); },
+    onCaterpillarEscaped(cat) { if (state) state.onCaterpillarEscaped(cat); },
+    get ui() { return ui; },
+    get started() { return started; },
+  };
+})();
+
+// Запуск после загрузки DOM (скрипты подключены в конце body, но на всякий случай).
+window.addEventListener('DOMContentLoaded', () => {
+  Game.init();
+  // Пробел/стрелки не должны скроллить страницу во время игры.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === ' ' && e.target === document.body) e.preventDefault();
+  });
+});
+
+</script>
+</body>
+</html>

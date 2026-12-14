@@ -28,8 +28,10 @@ function findPathToHole(sc, sr, ignoreTowers) {
       if (!isGoal) {
         const t = Game.grid[ni];
         if (!ignoreTowers) {
-          // Назад гусеница может идти только по пустым тайлам (и по «своему» тайлу-старту).
-          if (t.type !== TILE.EMPTY && ni !== startIdx) continue;
+          // Назад гусеница идёт по пустым тайлам и по капканам (капкан проходим — она на него
+          // наступит и он сработает); пугала и дерево — стены.
+          const walkable = t.type === TILE.EMPTY || t.type === TILE.TRAP;
+          if (!walkable && ni !== startIdx) continue;
         }
         // В режиме прокопки (ignoreTowers) идём напрямую, только дерево объезжаем.
         if (t.type === TILE.TREE && !isGoal) continue;
@@ -80,6 +82,7 @@ class GameState {
     this.surgeQueue = 0;        // сколько «мгновенных» гусениц ещё вылезет из дупла
     this.spawnInterval = CONFIG.WAVES[0].spawnInterval; // текущий интервал спавна (уменьшается с кражами)
     this._stuckTimer = 0;      // таймер «тупика» (поле пусто + нет монет)
+    this._emptyTimer = 0;      // сколько секунд поле остаётся без тыкв (отсрочка после продажи последней)
 
     // Запасы бесплатных построек на старте
     this.freeScarecrows = CONFIG.START_SCARECROWS;
@@ -130,6 +133,17 @@ class GameState {
   countPumpkins() {
     let n = 0;
     for (const t of this.grid) if (t.type === TILE.PUMPKIN) n++;
+    return n;
+  }
+
+  /**
+   * Тыквы «в игре»: лежат на поле ИЛИ ещё несутся гусеницами (их можно отбить и уронить).
+   * Именно по этой величине определяем «поле пусто» — иначе игра заканчивалась бы в момент,
+   * когда последнюю тыкву только-только схватили, но ещё не донесли до дупла.
+   */
+  countPumpkinsInPlay() {
+    let n = this.countPumpkins();
+    for (const c of this.caterpillars) if (!c.dead && c.carrying) n++;
     return n;
   }
 
@@ -322,6 +336,13 @@ class GameState {
     this.floats.push(new FloatingText(cat.x, cat.y - 12, source === 'trap' ? 'Капкан!' : '×', '#d9f7a0', { size: 15, life: 0.7 }));
   }
 
+  /** Гусеница сбежала в дупло с пустыми лапами (например, её выгнали пугала) — кражи не засчитывается. */
+  onCaterpillarFled(cat) {
+    this.totalFled = (this.totalFled || 0) + 1;
+    const hole = Utils.tileCenter(CONFIG.HOLE.col, CONFIG.HOLE.row);
+    this.floats.push(new FloatingText(hole.x, hole.y - 30, 'Сбежала!', '#bfe4ff', { size: 15, life: 1.0, vy: -26 }));
+  }
+
   /** Гусеница утащила тыкву в дупло — главное событие игры. */
   onCaterpillarEscaped(cat) {
     this.stolen++;
@@ -359,17 +380,28 @@ class GameState {
     }
     // Другие гусеницы, несшие тыквы, уже идут к дуплу; их маршрут не меняется.
     // Если украдена последняя тыква — поле пусто → поражение (если только не все гусеницы уже мертвы).
+    if (this.countPumpkinsInPlay() === 0) {
+      this.lose('Все тыквы украдены — защищать больше нечего!');
+      return;
+    }
     this.checkLoseConditions();
   }
 
   /** Проверка поражений, не связанных напрямую с кражей. */
   checkLoseConditions() {
     if (this.status !== 'playing') return;
-    // Ни одной тыквы/семечка на поле → защищать нечего (независимо от того, украли их или продал сам игрок).
-    const pk = this.countPumpkins();
-    if (pk === 0) {
-      this.lose('На поле не осталось ни одной тыквы — защищать больше нечего!');
-      return;
+    // Ни одной тыквы/семечка (с учётом тех, что ещё несут гусеницы).
+    // Даём короткую отсрочку (EMPTY_FIELD_GRACE), чтобы игрок успел посадить новую тыкву
+    // после продажи последней; если поле так и осталось пустым — поражение.
+    // (Мгновенное поражение при краже последней тыквы происходит в onCaterpillarEscaped.)
+    if (this.countPumpkinsInPlay() === 0) {
+      this._emptyTimer += CONFIG.FIXED_DT;
+      if (this._emptyTimer >= CONFIG.EMPTY_FIELD_GRACE) {
+        this.lose('На поле не осталось ни одной тыквы — защищать больше нечего!');
+        return;
+      }
+    } else {
+      this._emptyTimer = 0;
     }
     if (this.aliveCount() > CONFIG.CATERPILLAR_LIMIT) {
       this.lose('Число гусениц превысило лимит (' + CONFIG.CATERPILLAR_LIMIT + ')!');
@@ -408,6 +440,17 @@ class GameState {
       }
     }
 
+    // Пугало нельзя ставить вплотную к дереву/дуплу: у гусениц должна оставаться
+    // безопасная зона выхода из дупла, а не «капкан на пороге».
+    if (kind === 'scarecrow' && !canPlaceScarecrowHere(col, row)) {
+      return { ok: false, reason: 'Слишком близко к дереву (нужно не ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов)' };
+    }
+
+    // Ограничение на число пугал — «стена из пугал» не должна быть выгодной стратегией.
+    if (kind === 'scarecrow' && this.countBuildings(TILE.SCARECROW) >= CONFIG.SCARECROW_CAP) {
+      return { ok: false, reason: 'Достигнут лимит пугал на поле (' + CONFIG.SCARECROW_CAP + ')' };
+    }
+
     // Цена
     const free = (kind === 'scarecrow' && this.freeScarecrows > 0) || (kind === 'trap' && this.freeTraps > 0);
     const price = this.priceOf(kind);
@@ -417,6 +460,15 @@ class GameState {
     const newType = kind === 'pumpkin' ? TILE.PUMPKIN : (kind === 'scarecrow' ? TILE.SCARECROW : TILE.TRAP);
     const sim = checkPumpkinReachabilityAfterPlacing(col, row, newType);
     if (!sim.ok) return { ok: false, reason: sim.reason };
+
+    // Безопасные маршруты: в начале игры (первые SCARECROW_SAFE_WAVES волн) к тыквам должно
+    // вести минимум SCARECROW_MIN_ROUTES независимых путей из дупла; позже — хотя бы один
+    // (его наличие гарантирует проверка достижимости выше).
+    const minRoutes = this.waveIndex < CONFIG.SCARECROW_SAFE_WAVES ? CONFIG.SCARECROW_MIN_ROUTES : 1;
+    if (minRoutes > 1) {
+      const sr = checkSafeRoutesAfterPlacing(col, row, newType, minRoutes, false);
+      if (!sr.ok) return { ok: false, reason: sr.reason };
+    }
 
     return { ok: true, reason: null, price, free };
   }
@@ -434,8 +486,8 @@ class GameState {
       t.type = TILE.SCARECROW;
       t.level = 1;
       t.radius = CONFIG.SCARECROW.levels[0].radius;
-      t.damage = CONFIG.SCARECROW.levels[0].damage;
       t.period = CONFIG.SCARECROW.levels[0].period;
+      t.damage = 0; // пугало не наносит урона
       t.timer = 0.6; // первый «пук» чуть раньше
       t.anim = 0;
       t.variant = Utils.hash(col, row, 3);
@@ -522,7 +574,7 @@ class GameState {
     t.level++;
     if (t.type === TILE.SCARECROW) {
       const L = CONFIG.SCARECROW.levels[t.level - 1];
-      t.radius = L.radius; t.damage = L.damage; t.period = L.period;
+      t.radius = L.radius; t.period = L.period; // без урона — только шире/чаще пугает
     } else if (t.type === TILE.TRAP) {
       const L = CONFIG.TRAP.levels[t.level - 1];
       const oldCap = t.capacity;
@@ -588,6 +640,9 @@ class GameState {
     // если игрок сам продал весь урожай: даём шанс посадить новую тыкву.
     UI.refreshHud();
   }
+
+  /** Публичный «прокид» для гусеницы, оказавшейся внутри постройки (из 03_entities / 07_main). */
+  ejectFromTile(cat, col, row) { return this._ejectFromTile(cat, col, row); }
 
   /** Тыква падает с убитой/испуганной гусеницы. Ищет ближайший свободный тайл. */
   dropPumpkinNear(x, y, data, preferCol, preferRow) {
@@ -706,12 +761,13 @@ class GameState {
 
   /** Поражение, если игроку нечем защищаться и нечего продавать (поле пустое, монет нет). */
   _checkDeadEnd(dt) {
-    const pk = this.countPumpkins();
+    const pk = this.countPumpkinsInPlay();
     if (pk > 0) { this._stuckTimer = 0; return; }
     // «Поле пустое» = нет тыкв; если игрок может позволить себе хоть семечко или у него есть
     // постройки, способные убивать, — это ещё не тупик.
     const canAffordSeed = this.coins >= CONFIG.PUMPKIN.plantCost;
-    const hasDefense = this.countBuildings(TILE.SCARECROW) + this.countBuildings(TILE.TRAP) > 0;
+    // Обороной, способной УБИТЬ гусеницу, являются только ловушки-капканы (пугала лишь отпугивают).
+    const hasDefense = this.countBuildings(TILE.TRAP) > 0;
     const hasFreeStock = this.freeScarecrows > 0 || this.freeTraps > 0;
     if (canAffordSeed || (hasDefense && this.coins >= CONFIG.TRAP.reloadCost) || hasFreeStock) {
       this._stuckTimer = 0;
@@ -783,12 +839,12 @@ class GameState {
       t.timer = t.period;
       const scx = (i % W + 0.5) * ts, scy = ((i / W | 0) + 0.5) * ts;
       const R = t.radius * ts;
-      // Ищем ближайших гусениц в радиусе (бьём всех в радиусе — «пугание» по площади).
+      // «Пугание» по площади: всех гусениц в радиусе просто отпугиваем (без урона).
       let hitAny = false;
       for (const c of this.caterpillars) {
         if (c.dead) continue;
         if (Utils.dist(c.x, c.y, scx, scy) <= R + c.bodyR * 0.5) {
-          c.scare(t.damage, CONFIG.SCARECROW.fleeTime);
+          c.scare(CONFIG.SCARECROW.fleeTime);
           hitAny = true;
         }
       }
@@ -858,11 +914,19 @@ class GameState {
   }
 
   /** Выталкивает гусеницу из непроходимого тайла (ловушки) на ближайший проходимый сосед. */
+  /**
+   * Выталкивает гусеницу из непроходимого тайла («прокопка» сквозь постройки):
+   * если гусеница оказалась внутри пугала/ловушки — переставляет её на ближайший
+   * проходимый соседний тайл (в т.ч. на тайл тыквы, если он рядом). Пугало остаётся
+   * непроходимым, но гусеница не застревает.
+   */
   _ejectFromTile(cat, col, row) {
     // Если гусеница и так на проходимом тайле — ничего не делаем.
     const cur = this.tileAt(cat.col, cat.row);
-    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN)) return;
-    // Ищем ближайший проходимый тайл вокруг (по возрастанию расстояния от центра тайла капкана).
+    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN || cur.type === TILE.TREE && false)) return;
+    if (cur && cur.type === TILE.EMPTY) return;
+    if (cur && cur.type === TILE.PUMPKIN) return;
+    // Ищем ближайший проходимый тайл вокруг (по возрастанию расстояния от центра тайла постройки).
     let best = null, bestD = Infinity;
     for (let rad = 1; rad <= 3 && !best; rad++) {
       for (let dr = -rad; dr <= rad; dr++) {
@@ -886,4 +950,5 @@ class GameState {
       cat.repathTimer = 0;
     }
   }
+
 }

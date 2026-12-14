@@ -386,11 +386,13 @@ const Game = (() => {
     addShake(t) { if (state) state.addShake(t); },
     // События мира, которые гусеницы (03_entities) адресуют через Game.*
     takePumpkin(col, row) { return state ? state.takePumpkin(col, row) : null; },
+    ejectFromTile(cat, col, row) { return state ? state.ejectFromTile(cat, col, row) : false; },
     dropPumpkinNear(x, y, data, col, row) { return state ? state.dropPumpkinNear(x, y, data, col, row) : false; },
     onPumpkinGrabbed(cat) { if (state) state.onPumpkinGrabbed(cat); },
     onCaterpillarDamaged(cat, amount) { if (state) state.onCaterpillarDamaged(cat, amount); },
     onCaterpillarDied(cat, source) { if (state) state.onCaterpillarDied(cat, source); },
     onCaterpillarEscaped(cat) { if (state) state.onCaterpillarEscaped(cat); },
+    onCaterpillarFled(cat) { if (state) state.onCaterpillarFled(cat); },
     get ui() { return ui; },
     get started() { return started; },
   };

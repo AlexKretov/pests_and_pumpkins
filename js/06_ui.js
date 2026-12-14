@@ -14,7 +14,7 @@ const UI = (() => {
   const SHOP_INFO = {
     scarecrow: {
       name: 'Пугало', key: '1',
-      desc: 'Пугает гусениц в радиусе: они замедляются, не могут брать тыквы и периодически получают урон. Не пропускает гусениц сквозь себя.',
+      desc: 'Отпугивает гусениц в небольшом радиусе: они замедляются, бросают тыквы и не могут брать новые. Урона не наносит — убивают только ловушки. Не ставится ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов к дереву.',
     },
     trap: {
       name: 'Ловушка', key: '2',
@@ -225,7 +225,7 @@ const UI = (() => {
     const maxLvl = isSc ? CONFIG.SCARECROW.maxLevel : CONFIG.TRAP.maxLevel;
     els.inspectTitle.textContent = (isSc ? 'Пугало' : 'Ловушка') + ' · ур. ' + t.level + '/' + maxLvl;
     els.inspectDesc.textContent = isSc
-      ? 'Замедляет гусениц в радиусе и не даёт им брать тыквы. Каждые ' + t.period.toFixed(2) + ' с пугает всех в радиусе.'
+      ? 'Отпугивает гусениц в радиусе ' + t.radius.toFixed(1) + ' тайла: замедляет, заставляет бросать тыквы и не даёт брать новые. Урона не наносит. «Пугает» каждые ' + t.period.toFixed(2) + ' с.'
       : 'Срабатывает при наступании гусеницы: урон и обездвиживание на ' + CONFIG.TRAP.stunTime + ' с. Зарядов: ' + t.charges + '/' + t.capacity + '.';
 
     // Статы текущего и следующего уровня
@@ -233,9 +233,10 @@ const UI = (() => {
     if (isSc) {
       const cur = CONFIG.SCARECROW.levels[t.level - 1];
       const nxt = CONFIG.SCARECROW.levels[t.level] || null;
-      rows.push(['Радиус', cur.radius.toFixed(1) + ' тайла' + (nxt ? ' → ' + nxt.radius.toFixed(1) : '')]);
-      rows.push(['Урон', cur.damage + (nxt ? ' → ' + nxt.damage : '')]);
+      rows.push(['Радиус', cur.radius.toFixed(2) + ' тайла' + (nxt ? ' → ' + nxt.radius.toFixed(2) : '')]);
+      rows.push(['Урон', 'нет (только отпугивает)']);
       rows.push(['Период', cur.period.toFixed(2) + ' с' + (nxt ? ' → ' + nxt.period.toFixed(2) : '')]);
+      rows.push(['Замедление', '×' + CONFIG.CAT.slowMul + ' в ауре']);
     } else {
       const cur = CONFIG.TRAP.levels[t.level - 1];
       const nxt = CONFIG.TRAP.levels[t.level] || null;

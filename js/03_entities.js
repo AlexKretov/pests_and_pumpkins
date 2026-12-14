@@ -23,9 +23,10 @@ class Caterpillar {
     this.angle = 0;
 
     // Цепочка сегментов тела (индекс 0 — голова). Обновляется «догонянием» головы.
-    this.segCount = 7;
-    this.segSpacing = this.fat ? 12.5 : 10;
-    this.bodyR = this.fat ? 14.5 : 11;
+    // Гусеницы мельче (чтобы шустро сновали по полю): меньше сегментов/радиус.
+    this.segCount = 6;
+    this.segSpacing = this.fat ? 10 : 7.5;
+    this.bodyR = this.fat ? 11.5 : 8.5;
     this.segments = [];
     for (let i = 0; i < this.segCount; i++) this.segments.push({ x: this.x, y: this.y });
 
@@ -42,6 +43,9 @@ class Caterpillar {
     this.hitFlash = 0;
     this.slowMul = 1;         // множитель скорости от ауры страха (ставит Game)
     this.inFear = false;      // находится ли в ауре пугала
+    this.fearTime = 0;        // сколько секунд подряд гусеница не может взять тыкву из-за ауры (пугало её «отпугивает»)
+    this.retreating = false;  // отступает от пугала (бежит на безопасный тайл вне аур), не перецеливается по дороге
+    this.fleeing = false;     // сейчас в отступлении (режим 'flee')
     this.trailTimer = 0;
     this.repathTimer = 0;
     this.pathVersion = -1;    // версия карты, под которую посчитан маршрут
@@ -62,6 +66,16 @@ class Caterpillar {
   repathToPumpkin() {
     const res = findPathToNearestPumpkin(this.col, this.row);
     this.pathVersion = Game.gridVersion;
+    if (res && res.onTarget) {
+      // Гусеница уже стоит на тайле тыквы — сразу хватаем.
+      this.path = [];
+      this.pathIdx = 0;
+      this.targetCol = res.targetCol;
+      this.targetRow = res.targetRow;
+      this.mode = 'grab';
+      this.grabTimer = CONFIG.CAT.stealTime;
+      return true;
+    }
     if (!res || res.path.length === 0) {
       // До тыкв не добраться: если это из-за «кармана» из построек — уходим в дупло,
       // прокапываясь под заборами (иначе гусеница зависла бы навсегда).
@@ -88,6 +102,32 @@ class Caterpillar {
     return true;
   }
 
+  /**
+   * Отступление от пугала: ищем ближайший тайл вне всех аур страха и бежим туда.
+   * Если безопасных тайлов нет вовсе (всё поле в аурах) — уходим в дупло «прокопкой».
+   */
+  startFlee() {
+    if (this.carrying) {
+      const dropped = Game.dropPumpkinNear(this.x, this.y, this.carrying, this.col, this.row);
+      if (dropped) this.carrying = null;
+    }
+    const safePath = findPathToSafeTile(this.col, this.row);
+    this.pathVersion = Game.gridVersion;
+    if (safePath && safePath.length > 0) {
+      this.mode = 'flee';
+      this.fleeing = true;
+      this.retreating = false;
+      this.path = safePath;
+      this.pathIdx = 0;
+      return;
+    }
+    // Безопасного места нет — удираем в дупло (без кражи, если лапы пусты).
+    this.mode = 'burrow';
+    this.fleeing = false;
+    this.retreating = true;
+    this.repathToHole(true);
+  }
+
   /** Аварийный режим: гусеница «прокапывается» к дуплу сквозь постройки. */
   beginBurrow() {
     if (this.mode === 'burrow') return;
@@ -97,10 +137,21 @@ class Caterpillar {
 
   /** Пересчёт маршрута после изменения карты или потери цели. */
   revalidatePath() {
+    if (this.mode === 'flee') {
+      // Во время отступления пересчитываем только если следующий узел перекрыт или
+      // путь кончился; иначе просто добегаем до безопасного тайла.
+      if (this.pathIdx >= this.path.length || !this.isNodePassable(this.path[this.pathIdx])) {
+        this.startFlee();
+      }
+      return;
+    }
     if (this.mode === 'burrow') {
+      // «Сдалась и убегает» — цель одна: дупло. Не перецеливается.
+      if (this.retreating) { this.repathToHole(true); return; }
       // Если на поле снова появились доступные тыквы (игрок посадил/уронил) — выходим из «прокопки».
       if (!this.carrying && findPathToNearestPumpkin(this.col, this.row)) { this.repathToPumpkin(); return; }
-      this.repathToHole(true);
+      // Игрок мог снести постройку и открыть проход — пробуем обычный путь, иначе копаем.
+      if (!this.repathToHole(false)) this.repathToHole(true);
       return;
     }
     if (this.mode === 'carry') {
@@ -125,7 +176,8 @@ class Caterpillar {
     const c = node[0], r = node[1];
     if (c === CONFIG.HOLE.col && r === CONFIG.HOLE.row) return true;
     const t = Game.grid[Utils.idx(c, r)];
-    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN) return true;
+    // Капкан проходим (срабатывает при наступании), пугало и дерево — стены.
+    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP) return true;
     return this.mode === 'burrow'; // в режиме «прокопки» стены не преграда
   }
 
@@ -160,8 +212,12 @@ class Caterpillar {
 
   stunFor(sec) { this.stun = Math.max(this.stun, sec); }
 
-  /** Попадание под «пугание» пугала. */
-  scare(damage, panicTime) {
+  /**
+   * Попадание под «пугание» пугала. Пугало НЕ наносит урон — только отпугивает:
+   * гусеница пугается (визуал), бросает тыкву (если несла) и не может взять новую.
+   * Убивают только ловушки.
+   */
+  scare(panicTime) {
     if (this.dead) return;
     // В панике гусеница бросает тыкву (если есть куда её положить).
     if (this.carrying) {
@@ -172,7 +228,7 @@ class Caterpillar {
       }
     }
     this.panic = Math.max(this.panic, panicTime);
-    this.damage(damage, 'scarecrow');
+    // ВАЖНО: здесь намеренно нет damage() — пугала не убивают.
   }
 
   // -------------------------------------------------------------------------
@@ -188,25 +244,37 @@ class Caterpillar {
     this.wobble += dt * 6;
     this.speedAnim += dt * (this.stun > 0 ? 0 : 10);
 
+    // «Страх»: если гусеницу держат в ауре пугала и она не может взять тыкву, она отступает
+    // на ближайший тайл ВНЕ аур (отбегает от пугала). Оттуда снова идёт к тыкве — так пугало
+    // «отпугивает» и не даёт обчистить тыкву, пока стоит, но гусеница не исчезает и её всё
+    // равно нужно убить капканами (волна не закончится, пока гусеницы живы).
+    if (this.inFear && !this.dead) {
+      const patience = CONFIG.CAT.fearGiveUp * (this.fat ? 1.5 : 1);
+      if (this.mode !== 'carry' && this.mode !== 'burrow' && this.mode !== 'flee') {
+        this.fearTime += dt;
+        if (this.fearTime >= patience) {
+          this.fearTime = 0;
+          this.startFlee();
+        }
+      } else {
+        this.fearTime = 0;
+      }
+    } else if (!this.inFear && this.fearTime > 0) {
+      this.fearTime = Math.max(0, this.fearTime - dt * 2); // вне ауры «страх» быстро проходит
+    }
+
     if (this.stun > 0) {
       this.stun -= dt;
       this.updateSegments(dt, 0);
       return;
     }
 
-    // Карта изменилась — маршрут мог устареть.
+    // Карта изменилась — маршрут мог устареть. Пересчитываем НЕМЕДЛЕННО (важно для
+    // «прокопки»: иначе гусеница секунду стоит в раздумьях и выглядит зависшей).
+    // Дорого это не стоит: gridVersion меняется только при действиях игрока/кражах.
     if (this.pathVersion !== Game.gridVersion) {
-      this.repathTimer -= dt;
-      if (this.repathTimer <= 0) {
-        this.repathTimer = CONFIG.CAT.repathTime * 0.5;
-        this.revalidatePath();
-      }
-      // Если прямо сейчас следующий узел перекрыт — пересчитываем немедленно.
-      if (this.pathIdx < this.path.length && !this.isNodePassable(this.path[this.pathIdx])) {
-        this.revalidatePath();
-      }
-    } else {
-      this.repathTimer = CONFIG.CAT.repathTime;
+      this.revalidatePath();
+      if (this.pathIdx < this.path.length && !this.isNodePassable(this.path[this.pathIdx])) this.revalidatePath();
     }
 
     // Страховка от застревания: если долго не движемся в режиме seek/grab — пересчёт.
@@ -214,9 +282,10 @@ class Caterpillar {
 
     // Замедление от ауры страха уже учтено в slowMul (его выставляет Game._applyFearAuras).
     // Внутри ауры гусеница не паникует и не пятится: она медленно ползёт к цели и не может
-    // взять тыкву (см. режим 'grab'), получая урон от «пугания». Паника ниже — только визуал
-    // (капелька пота, «испуганные» брови) на время после пугания.
-    const pxPerSec = this.baseSpeed * CONFIG.TILE * this.slowMul;
+    // взять тыкву (см. режим 'grab'). Паника — только визуал (капелька пота, брови).
+    // «Сдавшаяся» (retreating) гусеница удирает в дупло на полной скорости и не тормозит.
+    const fleeingNow = this.mode === 'flee' || this.retreating;
+    const pxPerSec = this.baseSpeed * CONFIG.TILE * (fleeingNow ? 1.15 : this.slowMul);
     const speedMul = 1;
 
     switch (this.mode) {
@@ -243,7 +312,8 @@ class Caterpillar {
         break;
       }
       case 'grab': {
-        // Стоим на тыкве и «откусываем» её. В ауре страха взять нельзя — ждём (и получаем урон от пугал).
+        // Стоим на тыкве и «откусываем» её. В ауре страха взять нельзя — ждём, пока «страх»
+        // не заставит отступить (см. блок «Страх» выше).
         const t = Game.tileAt(this.targetCol, this.targetRow);
         if (!t || t.type !== TILE.PUMPKIN) { this.mode = 'seek'; this.repathToPumpkin(); break; }
         if (this.inFear) { this.grabTimer = Math.max(this.grabTimer, CONFIG.CAT.stealTime * 0.5); break; }
@@ -267,6 +337,17 @@ class Caterpillar {
         }
         break;
       }
+      case 'flee': {
+        // Бежим на безопасный тайл. Добежали (или тайл уже безопасен) — снова идём к тыкве.
+        if (this.pathIdx >= this.path.length || !this.inFear) { this.fleeing = false; this.repathToPumpkin(); break; }
+        const node = this.path[this.pathIdx];
+        const tx = (node[0] + 0.5) * CONFIG.TILE, ty = (node[1] + 0.5) * CONFIG.TILE;
+        if (this.moveToward(tx, ty, pxPerSec * 1.15, dt)) {
+          this.pathIdx++;
+          if (this.pathIdx >= this.path.length) { this.fleeing = false; this.repathToPumpkin(); }
+        }
+        break;
+      }
       case 'carry':
       case 'burrow': {
         if (this.pathIdx >= this.path.length) {
@@ -280,7 +361,15 @@ class Caterpillar {
         if (this.moveToward(tx, ty, pxPerSec * mul, dt)) {
           const isHole = node[0] === CONFIG.HOLE.col && node[1] === CONFIG.HOLE.row;
           if (isHole) this.escapeIntoHole();
-          else this.pathIdx++;
+          else {
+            this.pathIdx++;
+            // Гусеница в режиме «прокопки» может оказаться внутри пугала/капкана: выталкиваем
+            // её на соседний проходимый тайл.
+            const tn = Game.tileAt(node[0], node[1]);
+            if (tn && (tn.type === TILE.SCARECROW || tn.type === TILE.TRAP)) {
+              Game.ejectFromTile(this, node[0], node[1]);
+            }
+          }
         }
         break;
       }
@@ -337,11 +426,16 @@ class Caterpillar {
     });
   }
 
-  /** Гусеница уползла в дупло. */
+  /**
+   * Гусеница уползла в дупло. Если она несла тыкву — это кража (усиливает поток).
+   * Если убежала с пустыми лапами (например, сдалась из-за ауры пугала) — просто исчезает
+   * без зачёта кражи и без «размножения».
+   */
   escapeIntoHole() {
     if (this.dead) return;
     this.dead = true;
-    Game.onCaterpillarEscaped(this);
+    if (this.carrying) Game.onCaterpillarEscaped(this);
+    else Game.onCaterpillarFled(this);
   }
 }
 

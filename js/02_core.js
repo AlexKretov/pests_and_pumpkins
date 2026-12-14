@@ -25,8 +25,12 @@ const CONFIG = {
 
   // ---- Лимиты и условия поражения -----------------------------------------
   THIEF_LIMIT: 10,       // украдено N тыкв → поражение
+  EMPTY_FIELD_GRACE: 6,  // сколько секунд поле может оставаться без единой тыквы (шанс посадить новую), потом поражение
   CATERPILLAR_LIMIT: 60, // живых гусениц больше лимита → поражение
-  THIEVES_FOR_FAT: 3,    // после скольких краж появляются «жирные» гусеницы
+  THIEVES_FOR_FAT: 2,    // после скольких краж появляются «жирные» гусеницы
+  SCARECROW_CAP: 12,     // максимум пугал на поле (защита от «стены из пугал»)
+  SCARECROW_MIN_ROUTES: 2,   // минимум независимых путей от дупла к тыквам (в начале игры)
+  SCARECROW_SAFE_WAVES: 2,   // сколько первых волн действует усиленное правило «минимум 2 пути» (дальше — достаточно 1)
   THIEVES_FOR_SURGE: 2,  // каждая K-я кража → мгновенный «выплёск» гусениц (размножение)
   SURGE_EXTRA: 2,        // ...и +столько гусениц к каждому следующему спавну (эффект накопительный)
   MAX_SPAWN_INTERVAL: 0.28,
@@ -43,17 +47,18 @@ const CONFIG = {
 
   // ---- Гусеницы ------------------------------------------------------------
   CAT: {
-    baseHp: 16,
+    baseHp: 15,
     hpPerWave: 5,          // +HP каждой гусенице с каждой волной
     hpPerTheft: 0.8,       // +HP за каждую украденную тыкву (мир становится злее)
     fatHpMul: 2.6,         // «жирная» гусеница: ×HP
     fatSpeedMul: 0.8,
-    baseSpeed: 1.7,        // тайлов/сек на пути к тыкве
-    carrySpeedMul: 0.6,    // с тыквой на спине — медленнее
+    baseSpeed: 2.4,        // тайлов/сек на пути к тыкве (гусеницы шустрые)
+    carrySpeedMul: 0.62,   // с тыквой на спине — медленнее
     slowMul: 0.45,         // множитель скорости под аурой страха
     radius: 0.26,          // радиус тельца (в долях тайла) — для попаданий
     stealTime: 0.45,       // сколько секунд «откусывает»/захватывает тыкву (можно успеть убить)
-    repathTime: 1.2,       // если застряла — пересчёт маршрута раз в N сек
+    repathTime: 0.25,      // если застряла — пересчёт маршрута раз в N сек (короткий: карта меняется часто)
+    fearGiveUp: 2.0,       // сколько секунд гусеница терпит ауру пугала, не имея тыквы, прежде чем сдаться и уйти в дупло
     pathMaxNodes: 300,     // предохранитель BFS
   },
   // Конечная последовательность волн. spawnInterval — пауза между гусеницами.
@@ -70,16 +75,19 @@ const CONFIG = {
   ],
 
   // ---- Пугало --------------------------------------------------------------
+  // Пугало НЕ наносит урона: оно только отпугивает (аура страха + «испуг»).
+  // Убивают исключительно ловушки-капканы.
   SCARECROW: {
     cost: 22,
-    // Уровни 1..4: радиус (в тайлах), урон «пугания», период пугания (сек)
+    // Уровни 1..4: радиус (в тайлах; компактный — себя и соседние тайлы), период «пугания» (сек)
     levels: [
-      { radius: 1.9, damage: 5,  period: 1.4, cost: 0 },
-      { radius: 2.3, damage: 8,  period: 1.25, cost: 24 },
-      { radius: 2.7, damage: 12, period: 1.1, cost: 36 },
-      { radius: 3.1, damage: 17, period: 0.95, cost: 52 },
+      { radius: 1.0, period: 1.4,  cost: 0 },
+      { radius: 1.25, period: 1.25, cost: 24 },
+      { radius: 1.5, period: 1.1,  cost: 36 },
+      { radius: 1.8, period: 0.95, cost: 52 },
     ],
-    fleeTime: 1.4,      // сколько секунд гусеница «в панике» (не может брать тыквы) после пугания
+    fleeTime: 1.4,      // сколько секунд длится «испуг» после пугания (визуал + усиление эффекта)
+    minDistFromTree: 3, // пугало нельзя ставить ближе этого расстояния (тайлов, по Чебышёву) к любому тайлу дерева
     maxLevel: 4,
   },
 
@@ -88,10 +96,10 @@ const CONFIG = {
     cost: 16,
     // Уровни 1..4: урон, ёмкость (срабатываний до перезарядки), перезарядка (сек)
     levels: [
-      { damage: 26, capacity: 3, reload: 10, cost: 0 },
-      { damage: 40, capacity: 4, reload: 8,  cost: 18 },
-      { damage: 60, capacity: 5, reload: 6,  cost: 28 },
-      { damage: 90, capacity: 7, reload: 4,  cost: 40 },
+      { damage: 28, capacity: 4, reload: 9, cost: 0 },
+      { damage: 42, capacity: 5, reload: 7,  cost: 18 },
+      { damage: 62, capacity: 6, reload: 5.5, cost: 28 },
+      { damage: 92, capacity: 8, reload: 4,  cost: 40 },
     ],
     stunTime: 1.6,      // обездвиживание при срабатывании
     reloadCost: 5,      // монеты за досрочную/полную перезарядку
@@ -160,18 +168,23 @@ const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // ---------------------------------------------------------------------------
 /**
  * Проходимость тайла для гусениц:
- *  - tree / scarecrow / trap — непроходимы (заняты);
- *  - pumpkin — проходим ТОЛЬКО если он является целью (canEnterPumpkin);
+ *  - tree / scarecrow — непроходимы (дерево и пугало — стены);
+ *  - trap — ПРОХОДИМ: капкан лежит на земле, гусеница наступает на него и срабатывает
+ *    (после срабатывания гусеницу выталкивает на соседний тайл, см. _ejectFromTile);
+ *  - pumpkin — проходим ТОЛЬКО если он является целью (allowedPumpkinSet);
  *  - empty — проходим всегда.
  * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы.
  */
 function isWalkable(col, row, allowedPumpkinSet) {
   if (!Utils.inBounds(col, row)) return false;
   const t = Game.grid[Utils.idx(col, row)];
-  if (t.type === TILE.EMPTY) return true;
+  if (t.type === TILE.EMPTY || t.type === TILE.TRAP) return true;
   if (t.type === TILE.PUMPKIN) return allowedPumpkinSet ? allowedPumpkinSet.has(col + ',' + row) : false;
   return false;
 }
+
+/** Является ли постройка «стеной» для планирования пути (пугало — да, капкан — нет: он проходим). */
+function blocksPath(type) { return type === TILE.TREE || type === TILE.SCARECROW; }
 
 /**
  * BFS от стартового тайла. Возвращает:
@@ -253,6 +266,8 @@ function findPathToNearestPumpkin(sc, sr, gridOverride) {
     }
   }
   if (pk.size === 0) return null;
+  // Гусеница уже на тайле тыквы — идти никуда не нужно, можно сразу хватать.
+  if (pk.has(sc + ',' + sr)) return { path: [], targetIdx: sr * W + sc, targetCol: sc, targetRow: sr, onTarget: true };
   const res = bfsFrom(sc, sr, { pumpkinTargets: pk, stopAtFirstPumpkin: true });
   if (res.foundIdx === -1) return null;
   const tc = res.foundIdx % W, tr = (res.foundIdx / W) | 0;
@@ -261,14 +276,83 @@ function findPathToNearestPumpkin(sc, sr, gridOverride) {
 }
 
 /**
- * Ограничение на застройку: после постановки в тайле (col,row) проверяем,
- * что КАЖДАЯ тыква на поле всё ещё достижима из дупла.
- * Если тыкв нет — запрет не действует (гусеницам нечего красть).
- * Возвращает { ok: boolean, reason: string|null, reachable: number, totalPumpkins: number }.
+ * Тайл «вне аур страха»? Проверяем расстояние от центра тайла до центров всех пугал
+ * по их текущим радиусам (радиус в тайлах, сравнение по центра́м тайлов).
  */
-function checkPumpkinReachabilityAfterPlacing(col, row, newType) {
+function tileIsSafeFromFear(col, row) {
   const W = CONFIG.COLS;
-  const grid = Game.grid; // ссылка на сетку активной партии
+  for (let i = 0; i < Game.grid.length; i++) {
+    const t = Game.grid[i];
+    if (t.type !== TILE.SCARECROW) continue;
+    const sc = i % W, sr = (i / W) | 0;
+    const rad = t.radius || 1;
+    // Сравниваем по метрике Евклида между центрами тайлов.
+    const dx = col - sc, dy = row - sr;
+    if (Math.sqrt(dx * dx + dy * dy) < rad + 0.15) return false;
+  }
+  return true;
+}
+
+/**
+ * Ищет ближайший (по BFS) проходимый тайл вне зоны страха, куда гусеница может отступить.
+ * Возвращает путь [[c,r],...] (без стартового тайла) или null, если безопасных мест нет
+ * (например, всё поле в аурах) — тогда гусеница уходит в дупло.
+ */
+function findPathToSafeTile(sc, sr) {
+  const W = CONFIG.COLS, H = CONFIG.ROWS, N = W * H;
+  // Тыквы не считаются проходимыми: отступать нужно на пустой/капканный тайл.
+  const pk = null;
+  const dist = new Int32Array(N).fill(-1);
+  const prev = new Int32Array(N).fill(-1);
+  const startIdx = sr * W + sc;
+  dist[startIdx] = 0;
+  const q = [startIdx];
+  let head = 0;
+  let found = -1;
+  while (head < q.length) {
+    const cur = q[head++];
+    const cc = cur % W, cr = (cur / W) | 0;
+    if (cur !== startIdx && tileIsSafeFromFear(cc, cr)) { found = cur; break; }
+    for (let k = 0; k < 4; k++) {
+      const nc = cc + NEIGHBORS[k][0], nr = cr + NEIGHBORS[k][1];
+      if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
+      const ni = nr * W + nc;
+      if (dist[ni] !== -1) continue;
+      if (!isWalkable(nc, nr, pk)) continue;
+      dist[ni] = dist[cur] + 1;
+      prev[ni] = cur;
+      q.push(ni);
+    }
+  }
+  if (found === -1) return null;
+  return reconstructPath(prev, startIdx, found);
+}
+
+/** Расстояние от тайла (col,row) до ближайшего тайла дерева (метрика Чебышёва — «коробка» вокруг дерева). */
+function distToTree(col, row) {
+  let best = Infinity;
+  for (const [tc, tr] of CONFIG.TREE_TILES) {
+    const d = Math.max(Math.abs(col - tc), Math.abs(row - tr));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/** Пугало разрешено ставить только на Достаточном удалении от дерева (безопасная зона у дупла). */
+function canPlaceScarecrowHere(col, row) {
+  return distToTree(col, row) >= CONFIG.SCARECROW.minDistFromTree;
+}
+
+/**
+ * Считает тыквы, достижимые из дупла при гипотетической карте:
+ *   - (newCol,newRow) получает тип newType;
+ *   - если newType — постройка (пугало/ловушка), её можно задать «проходимой» флагом passableOverride
+ *     (используется для проверки маршрутов, когда сама постройка пускает гусениц, а бояться надо аур).
+ * Возвращает { reachable, total, dist } (dist — Int32Array из bfsFrom).
+ */
+function simulatePumpkinReach(col, row, newType, passableOverride) {
+  const W = CONFIG.COLS;
+  const grid = Game.grid;
   const pk = new Set();
   let total = 0;
   for (let r = 0; r < CONFIG.ROWS; r++) {
@@ -278,14 +362,13 @@ function checkPumpkinReachabilityAfterPlacing(col, row, newType) {
       if (isPumpkin) { pk.add(c + ',' + r); total++; }
     }
   }
-  if (total === 0) return { ok: true, reason: null, reachable: 0, totalPumpkins: 0 };
+  if (total === 0) return { reachable: 0, total: 0, dist: null, empty: true };
 
   // Симулируем: ставим новый тип в (col,row) и считаем BFS от дупла по «реальной» проходимости,
   // НО тыквы — конечные достижимые цели (в них входят, но не проходят насквозь).
   const blockedSet = new Set();
-  if (newType !== TILE.EMPTY && newType !== TILE.PUMPKIN) blockedSet.add(col + ',' + row);
-  // Тайл, который сейчас пустой, но станет тыквой, тоже «блокирует проход сквозь себя» —
-  // это учтено в bfsFrom (тыквы-цели не раскрываются дальше).
+  // Блокирующей постановкой может быть только пугало (дерево): ловушка-капкан проходима.
+  if (!passableOverride && newType === TILE.SCARECROW) blockedSet.add(col + ',' + row);
   const res = bfsFrom(CONFIG.HOLE.col, CONFIG.HOLE.row, {
     pumpkinTargets: pk,
     blockedSet,
@@ -296,10 +379,132 @@ function checkPumpkinReachabilityAfterPlacing(col, row, newType) {
     const p = key.split(',');
     if (res.dist[Utils.idx(+p[0], +p[1])] !== -1) reachable++;
   }
-  if (reachable < total) {
-    return { ok: false, reason: 'Нельзя: гусеницы не смогут добраться до тыквы', reachable, totalPumpkins: total };
+  return { reachable, total, dist: res.dist, empty: false };
+}
+
+/**
+ * Ограничение на застройку: после постановки в тайле (col,row) проверяем,
+ * что КАЖДАЯ тыква на поле всё ещё достижима из дупла.
+ * Если тыкв нет — запрет не действует (гусеницам нечего красть).
+ * Возвращает { ok: boolean, reason: string|null, reachable: number, totalPumpkins: number }.
+ */
+function checkPumpkinReachabilityAfterPlacing(col, row, newType) {
+  // Тыква сама становится целью (в неё входят, но не проходят) — просто симулируем.
+  const sim = simulatePumpkinReach(col, row, newType, false);
+  if (sim.empty || sim.reachable === sim.total) {
+    return { ok: true, reason: null, reachable: sim.reachable, totalPumpkins: sim.total };
   }
-  return { ok: true, reason: null, reachable, totalPumpkins: total };
+  return { ok: false, reason: 'Нельзя: гусеницы не смогут добраться до тыквы', reachable: sim.reachable, totalPumpkins: sim.total };
+}
+
+/**
+ * Считает число независимых (вершинно-непересекающихся) путей от дупла к тыквам
+ * на гипотетической карте после постановки (col,row) → newType.
+ *
+ * Это и есть «безопасные маршруты»: даже если гусеницы пойдут по разным тропам,
+ * ни одна постройка не должна оставлять им единственную «бутылочную глотку».
+ * Жадный алгоритм: ищем кратчайший путь дупло → тыква, вырезаем его внутренние
+ * вершины (сама тыква остаётся целью: второй путь должен прийти к ней с другой
+ * стороны) и повторяем до `limit` раз.
+ *
+ * @param {number} col,row  тайл постановки (-1,-1 — просто проверка текущей карты)
+ * @param {string} newType  TILE.*
+ * @param {number} limit    сколько путей хотим найти (1..3)
+ * @param {boolean} passableOverride  считать постройки проходимыми (проверка «аур», а не стен)
+ * @returns {{routes:number}}
+ */
+function countSafeRoutesAfterPlacing(col, row, newType, limit, passableOverride) {
+  const W = CONFIG.COLS, H = CONFIG.ROWS, N = W * H;
+  const blocked = new Set();
+  // Стена из симуляции: только пугало (капкан проходим — гусеница наступает на него).
+  if (!passableOverride && newType === TILE.SCARECROW) blocked.add(col + ',' + row);
+
+  // Цели-тыквы на гипотетической карте.
+  const targets = new Set();
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const tp = Game.grid[r * W + c];
+      if (tp.type === TILE.PUMPKIN || (newType === TILE.PUMPKIN && c === col && r === row)) targets.add(c + ',' + r);
+    }
+  }
+  if (targets.size === 0) return { routes: limit }; // нечего красть — препятствий нет
+
+  const isOpen = (c, r) => {
+    if (c < 0 || r < 0 || c >= W || r >= H) return false;
+    if (blocked.has(c + ',' + r)) return false;
+    const t = Game.grid[r * W + c];
+    if (t.type === TILE.TREE || t.type === TILE.SCARECROW) return false;
+    if (passableOverride) return true;
+    return t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP;
+  };
+
+  const hc = CONFIG.HOLE.col, hr = CONFIG.HOLE.row;
+  let routes = 0;
+
+  for (let iter = 0; iter < limit; iter++) {
+    // BFS от дупла до ближайшей тыквы по оставшимся открытым тайлам.
+    const dist = new Int32Array(N).fill(-1);
+    const prev = new Int32Array(N).fill(-1);
+    const startIdx = hr * W + hc;
+    dist[startIdx] = 0;
+    const q = [startIdx];
+    let head = 0;
+    let foundIdx = -1;
+    while (head < q.length) {
+      const cur = q[head++];
+      const cc = cur % W, cr = (cur / W) | 0;
+      const key = cc + ',' + cr;
+      if (cur !== startIdx && targets.has(key)) { foundIdx = cur; break; }
+      for (let k = 0; k < 4; k++) {
+        const nc = cc + NEIGHBORS[k][0], nr = cr + NEIGHBORS[k][1];
+        if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
+        const ni = nr * W + nc;
+        if (dist[ni] !== -1) continue;
+        const nk = nc + ',' + nr;
+        if (blocked.has(nk)) continue;
+        if (!targets.has(nk) && !isOpen(nc, nr)) continue;
+        dist[ni] = dist[cur] + 1;
+        prev[ni] = cur;
+        q.push(ni);
+      }
+    }
+    if (foundIdx === -1) break;
+    routes++;
+    // Вырезаем найденный путь (кроме дупла) — следующий путь должен быть независим от него.
+    let cur = foundIdx;
+    let guard = 0;
+    while (cur !== -1 && cur !== startIdx && guard++ < 500) {
+      const cc = cur % W, cr = (cur / W) | 0;
+      // Внутренние клетки пути вырезаем (включая клетку перед тыквой), а саму тыкву-цель
+      // оставляем: второй путь должен подойти к ней с другой стороны, не деля клеток.
+      if (!targets.has(cc + ',' + cr)) blocked.add(cc + ',' + cr);
+      cur = prev[cur];
+    }
+    if (routes >= limit) break;
+  }
+  return { routes };
+}
+
+/**
+ * Правило «безопасных маршрутов»: постройка запрещена, если после неё от дупла к тыквам
+ * остаётся меньше minRoutes независимых путей.
+ * @returns {{ok:boolean, routes:number, reason:string|null}}
+ */
+function checkSafeRoutesAfterPlacing(col, row, newType, minRoutes, passableOverride) {
+  if (minRoutes <= 1) {
+    // Достаточно одного пути — это уже проверяет checkPumpkinReachabilityAfterPlacing.
+    return { ok: true, routes: 1, reason: null };
+  }
+  const res = countSafeRoutesAfterPlacing(col, row, newType, minRoutes, passableOverride);
+  if (res.routes < minRoutes) {
+    return {
+      ok: false, routes: res.routes,
+      reason: 'Нельзя: у гусениц должно остаться минимум ' + minRoutes + ' ' +
+        Utils.plural(minRoutes, 'безопасный путь', 'безопасных пути', 'безопасных путей') +
+        ' к тыквам (осталось ' + res.routes + ')',
+    };
+  }
+  return { ok: true, routes: res.routes, reason: null };
 }
 
 /** Достижимы ли ВСЕ текущие тыквы из дупла прямо сейчас (для проверки определений застревания). */

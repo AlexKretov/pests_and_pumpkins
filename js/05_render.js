@@ -484,7 +484,7 @@ const Render = (() => {
   function drawScarecrow(c, r, tile, time) {
     const p = Utils.tileCenter(c, r);
     const sway = Math.sin(time * 2.2 + c * 1.7) * 0.035;
-    const hit = tile.anim > 0 ? tile.anim / 0.35 : 0; // 1 → 0 при «пугании»
+    const hit = tile.anim > 0 ? tile.anim / 0.35 : 0; // 1 → 0 при «пугании» (без урона)
     ctx.save();
     ctx.translate(p.x, p.y + T * 0.34);
     // Тень
@@ -563,12 +563,13 @@ const Render = (() => {
 
     ctx.restore();
 
-    // Вспышка при пугании
+    // Мягкая волна «пугания» (визуально показывает радиус ауры в момент срабатывания)
     if (hit > 0) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,240,150,' + (hit * 0.9) + ')';
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(p.x, p.y - T * 0.2, T * 0.30 + (1 - hit) * T * 0.35, 0, CONFIG.TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,240,150,' + (hit * 0.8) + ')';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, (tile.radius || 1) * T * (0.55 + 0.45 * (1 - hit)), 0, CONFIG.TAU); ctx.stroke();
       ctx.restore();
     }
   }
@@ -914,6 +915,22 @@ const Render = (() => {
     ctx.strokeStyle = chk.ok ? '#8dff8d' : '#ff5a4f';
     ctx.lineWidth = 3;
     ctx.strokeRect(x + 2, y + 2, T - 4, T - 4);
+
+    // Для пугала: в режиме выбора показываем запретную зону вокруг дерева
+    // (тайлы, где пугало ставить нельзя — красная штриховка).
+    if (ui.selectedBuild === 'scarecrow') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,80,60,0.13)';
+      for (let rr = 0; rr < CONFIG.ROWS; rr++) {
+        for (let cc = 0; cc < CONFIG.COLS; cc++) {
+          if (canPlaceScarecrowHere(cc, rr)) continue;
+          const t2 = game.tileAt(cc, rr);
+          if (t2 && t2.type !== TILE.TREE && t2.type !== TILE.EMPTY) continue;
+          ctx.fillRect(cc * T + 1, rr * T + 1, T - 2, T - 2);
+        }
+      }
+      ctx.restore();
+    }
 
     // Призрак постройки
     ctx.globalAlpha = 0.75;

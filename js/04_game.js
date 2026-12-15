@@ -440,10 +440,34 @@ class GameState {
       }
     }
 
-    // Пугало нельзя ставить вплотную к дереву/дуплу: у гусениц должна оставаться
+    // Защита (пугало/ловушка) нельзя ставить вплотную к дереву/дуплу: у гусениц должна оставаться
     // безопасная зона выхода из дупла, а не «капкан на пороге».
-    if (kind === 'scarecrow' && !canPlaceScarecrowHere(col, row)) {
-      return { ok: false, reason: 'Слишком близко к дереву (нужно не ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов)' };
+    if ((kind === 'scarecrow' || kind === 'trap') && !canPlaceDefenseHere(col, row)) {
+      const minDist = kind === 'scarecrow' ? CONFIG.SCARECROW.minDistFromTree : CONFIG.TRAP.minDistFromTree;
+      return { ok: false, reason: 'Слишком близко к дереву (нужно не ближе ' + minDist + ' тайлов)' };
+    }
+
+    // Защита разрешена ставить только на выделенных слотах (ограниченное число позиций,
+    // чтобы гусеницы всегда могли найти путь к тыквам мимо них).
+    if (kind === 'scarecrow' || kind === 'trap') {
+      const isSlot = CONFIG.DEFENSE_SLOTS.some(slot => slot[0] === col && slot[1] === row);
+      if (!isSlot) {
+        return { ok: false, reason: 'Здесь нельзя ставить защиту — это не слот' };
+      }
+      // Проверка, что слот не занят
+      const slotTile = this.tileAt(col, row);
+      if (slotTile.type === TILE.SCARECROW || slotTile.type === TILE.TRAP) {
+        return { ok: false, reason: 'Слот уже занят защитой' };
+      }
+      // Ограничение на общее число защиты на слотах
+      let defenseCount = 0;
+      for (const [sc, sr] of CONFIG.DEFENSE_SLOTS) {
+        const t = this.tileAt(sc, sr);
+        if (t.type === TILE.SCARECROW || t.type === TILE.TRAP) defenseCount++;
+      }
+      if (defenseCount >= CONFIG.DEFENSE_SLOT_COUNT) {
+        return { ok: false, reason: 'Все слоты обороны заняты (максимум ' + CONFIG.DEFENSE_SLOT_COUNT + ')' };
+      }
     }
 
     // Ограничение на число пугал — «стена из пугал» не должна быть выгодной стратегией.

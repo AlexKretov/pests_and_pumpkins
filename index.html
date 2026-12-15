@@ -673,6 +673,7 @@ const CONFIG = {
   // ---- Ловушка-капкан ------------------------------------------------------
   TRAP: {
     cost: 16,
+    minDistFromTree: 3, // ловушка нельзя ставить ближе этого расстояния (тайлов, по Чебышёву) к любому тайлу дерева
     // Уровни 1..4: урон, ёмкость (срабатываний до перезарядки), перезарядка (сек)
     levels: [
       { damage: 28, capacity: 4, reload: 9, cost: 0 },
@@ -684,6 +685,22 @@ const CONFIG = {
     reloadCost: 5,      // монеты за досрочную/полную перезарядку
     maxLevel: 4,
   },
+
+  // ---- Слоты обороны --------------------------------------------------------
+  // Ограниченное число позиций, где можно ставить пугала и ловушки.
+  // Расставлены так, чтобы гусеницы всегда могли найти путь к тыквам мимо них.
+  // Каждый слот находится не ближе 3 тайлов от дерева (Chebyshev distance).
+  DEFENSE_SLOTS: [
+    [4, 2],  // верхний ряд, ближе к центру
+    [6, 3],  // верхний ряд, правее
+    [8, 2],  // верхний ряд, ещё правее
+    [5, 5],  // средний ряд, центр
+    [9, 4],  // средний ряд, правее центра
+    [11, 3], // средний ряд, дальний правый
+    [7, 6],  // нижний средний
+    [12, 7], // нижний правый
+  ],
+  DEFENSE_SLOT_COUNT: 8,  // общее количество слотов (для проверки заполнения)
 
   // ---- Экономика/прочее ----------------------------------------------------
   SELL_RIPE_BONUS: 0,   // задел на будущее: бонус за массовую продажу (0 = без бонуса)
@@ -917,9 +934,9 @@ function distToTree(col, row) {
   return best;
 }
 
-/** Пугало разрешено ставить только на Достаточном удалении от дерева (безопасная зона у дупла). */
-function canPlaceScarecrowHere(col, row) {
-  return distToTree(col, row) >= CONFIG.SCARECROW.minDistFromTree;
+/** Защита (пугало или ловушка) разрешена ставить только на Достаточном удалении от дерева (безопасная зона у дупла). */
+function canPlaceDefenseHere(col, row) {
+  return distToTree(col, row) >= Math.max(CONFIG.SCARECROW.minDistFromTree, CONFIG.TRAP.minDistFromTree);
 }
 
 /**
@@ -2024,10 +2041,34 @@ class GameState {
       }
     }
 
-    // Пугало нельзя ставить вплотную к дереву/дуплу: у гусениц должна оставаться
+    // Защита (пугало/ловушка) нельзя ставить вплотную к дереву/дуплу: у гусениц должна оставаться
     // безопасная зона выхода из дупла, а не «капкан на пороге».
-    if (kind === 'scarecrow' && !canPlaceScarecrowHere(col, row)) {
-      return { ok: false, reason: 'Слишком близко к дереву (нужно не ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов)' };
+    if ((kind === 'scarecrow' || kind === 'trap') && !canPlaceDefenseHere(col, row)) {
+      const minDist = kind === 'scarecrow' ? CONFIG.SCARECROW.minDistFromTree : CONFIG.TRAP.minDistFromTree;
+      return { ok: false, reason: 'Слишком близко к дереву (нужно не ближе ' + minDist + ' тайлов)' };
+    }
+
+    // Защита разрешена ставить только на выделенных слотах (ограниченное число позиций,
+    // чтобы гусеницы всегда могли найти путь к тыквам мимо них).
+    if (kind === 'scarecrow' || kind === 'trap') {
+      const isSlot = CONFIG.DEFENSE_SLOTS.some(slot => slot[0] === col && slot[1] === row);
+      if (!isSlot) {
+        return { ok: false, reason: 'Здесь нельзя ставить защиту — это не слот' };
+      }
+      // Проверка, что слот не занят
+      const slotTile = this.tileAt(col, row);
+      if (slotTile.type === TILE.SCARECROW || slotTile.type === TILE.TRAP) {
+        return { ok: false, reason: 'Слот уже занят защитой' };
+      }
+      // Ограничение на общее число защиты на слотах
+      let defenseCount = 0;
+      for (const [sc, sr] of CONFIG.DEFENSE_SLOTS) {
+        const t = this.tileAt(sc, sr);
+        if (t.type === TILE.SCARECROW || t.type === TILE.TRAP) defenseCount++;
+      }
+      if (defenseCount >= CONFIG.DEFENSE_SLOT_COUNT) {
+        return { ok: false, reason: 'Все слоты обороны заняты (максимум ' + CONFIG.DEFENSE_SLOT_COUNT + ')' };
+      }
     }
 
     // Ограничение на число пугал — «стена из пугал» не должна быть выгодной стратегией.
@@ -2797,6 +2838,9 @@ const Render = (() => {
     // 2. Ауры пугал (рисуем ПОД тайлами, полупрозрачно)
     drawAuras(game, ui);
 
+    // 2.5. Слоты обороны (тонкие кружки — где можно ставить защиту)
+    drawDefenseSlots(game, ui);
+
     // 3. Тайлы (кроме дерева)
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
@@ -2857,6 +2901,35 @@ const Render = (() => {
       ctx.setLineDash([6, 7]);
       ctx.lineDashOffset = -game.time * 12;
       ctx.beginPath(); ctx.arc(cx, cy, R + pulse * R, 0, CONFIG.TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  Слоты обороны (показываем тонкими кружками на поле)
+  // -------------------------------------------------------------------------
+  function drawDefenseSlots(game, ui) {
+    const defSelected = ui.selectedBuild === 'scarecrow' || ui.selectedBuild === 'trap';
+    for (const [c, r] of CONFIG.DEFENSE_SLOTS) {
+      const cx = (c + 0.5) * T, cy = (r + 0.5) * T;
+      const R = 0.32 * T;
+      const isOccupied = game.grid[r * CONFIG.COLS + c].type === TILE.SCARECROW || game.grid[r * CONFIG.COLS + c].type === TILE.TRAP;
+      const alpha = isOccupied ? 0.15 : (defSelected ? 0.55 : 0.28);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120,200,110,' + alpha + ')';
+      ctx.lineWidth = defSelected ? 2.2 : 1.5;
+      ctx.setLineDash(defSelected ? [4, 4] : [3, 4]);
+      ctx.lineDashOffset = defSelected ? -game.time * 8 : 0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, CONFIG.TAU);
+      ctx.stroke();
+      // Маленькая точка в центре слота (если не занят)
+      if (!isOccupied) {
+        ctx.fillStyle = 'rgba(120,200,110,' + (defSelected ? 0.5 : 0.2) + ')';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, CONFIG.TAU);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -3542,11 +3615,11 @@ const UI = (() => {
   const SHOP_INFO = {
     scarecrow: {
       name: 'Пугало', key: '1',
-      desc: 'Отпугивает гусениц в небольшом радиусе: они замедляются, бросают тыквы и не могут брать новые. Урона не наносит — убивают только ловушки. Не ставится ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов к дереву.',
+      desc: 'Отпугивает гусениц в небольшом радиусе: они замедляются, бросают тыквы и не могут брать новые. Урона не наносит — убивают только ловушки. Ставится только на отведённых слотах (тонкие кружки на поле). Не ставится ближе ' + CONFIG.SCARECROW.minDistFromTree + ' тайлов к дереву.',
     },
     trap: {
       name: 'Ловушка', key: '2',
-      desc: 'Капкан срабатывает, когда гусеница наступает: большой урон и обездвиживание. Ограниченное число зарядов, потом перезаряжается.',
+      desc: 'Капкан срабатывает, когда гусеница наступает: большой урон и обездвиживание. Ограниченное число зарядов, потом перезаряжается. Ставится только на отведённых слотах (тонкие кружки на поле). Не ставится ближе ' + CONFIG.TRAP.minDistFromTree + ' тайлов к дереву.',
     },
     pumpkin: {
       name: 'Посадить тыкву', key: '3',

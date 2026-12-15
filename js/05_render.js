@@ -257,6 +257,9 @@ const Render = (() => {
     // 2. Ауры пугал (рисуем ПОД тайлами, полупрозрачно)
     drawAuras(game, ui);
 
+    // 2.5. Слоты обороны (тонкие кружки — где можно ставить защиту)
+    drawDefenseSlots(game, ui);
+
     // 3. Тайлы (кроме дерева)
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
@@ -317,6 +320,35 @@ const Render = (() => {
       ctx.setLineDash([6, 7]);
       ctx.lineDashOffset = -game.time * 12;
       ctx.beginPath(); ctx.arc(cx, cy, R + pulse * R, 0, CONFIG.TAU); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  //  Слоты обороны (показываем тонкими кружками на поле)
+  // -------------------------------------------------------------------------
+  function drawDefenseSlots(game, ui) {
+    const defSelected = ui.selectedBuild === 'scarecrow' || ui.selectedBuild === 'trap';
+    for (const [c, r] of CONFIG.DEFENSE_SLOTS) {
+      const cx = (c + 0.5) * T, cy = (r + 0.5) * T;
+      const R = 0.32 * T;
+      const isOccupied = game.grid[r * CONFIG.COLS + c].type === TILE.SCARECROW || game.grid[r * CONFIG.COLS + c].type === TILE.TRAP;
+      const alpha = isOccupied ? 0.15 : (defSelected ? 0.55 : 0.28);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(120,200,110,' + alpha + ')';
+      ctx.lineWidth = defSelected ? 2.2 : 1.5;
+      ctx.setLineDash(defSelected ? [4, 4] : [3, 4]);
+      ctx.lineDashOffset = defSelected ? -game.time * 8 : 0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, CONFIG.TAU);
+      ctx.stroke();
+      // Маленькая точка в центре слота (если не занят)
+      if (!isOccupied) {
+        ctx.fillStyle = 'rgba(120,200,110,' + (defSelected ? 0.5 : 0.2) + ')';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.5, 0, CONFIG.TAU);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

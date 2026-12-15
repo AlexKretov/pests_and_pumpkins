@@ -81,6 +81,7 @@ class GameState {
     this.loseReason = '';
     this.surgeQueue = 0;        // сколько «мгновенных» гусениц ещё вылезет из дупла
     this.spawnInterval = CONFIG.WAVES[0].spawnInterval; // текущий интервал спавна (уменьшается с кражами)
+    this.dangerTiles = new Map(); // «c,r» → секунд осталось: тайлы, где недавно погибла гусеница (гусеницы их обходят)
     this._stuckTimer = 0;      // таймер «тупика» (поле пусто + нет монет)
     this._emptyTimer = 0;      // сколько секунд поле остаётся без тыкв (отсрочка после продажи последней)
 
@@ -325,6 +326,18 @@ class GameState {
 
   onCaterpillarDied(cat, source) {
     this.totalKilled++;
+    // Запоминаем место гибели как опасное (там, скорее всего, капкан) — остальные
+    // гусеницы обходят его стороной, пока не истечёт «память о опасности».
+    const dkey = cat.col + ',' + cat.row;
+    this.dangerTiles.set(dkey, CONFIG.CAT.dangerMemory);
+    // Соседки в радиусе witnessRadius (по Чебышёву, т.е. «в радиусе 1 клетки» — 8 соседей)
+    // видят гибель и выбирают ДРУГУЮ тыкву, а не ползут туда же следом.
+    const wrad = CONFIG.CAT.witnessRadius;
+    for (const other of this.caterpillars) {
+      if (other === cat || other.dead) continue;
+      const d = Math.max(Math.abs(other.col - cat.col), Math.abs(other.row - cat.row));
+      if (d <= wrad) other.witnessDeath(cat);
+    }
     Sound.play('die');
     for (let i = 0; i < 8; i++) {
       this.particles.push(new Particle(cat.x, cat.y, {
@@ -668,6 +681,31 @@ class GameState {
   /** Публичный «прокид» для гусеницы, оказавшейся внутри постройки (из 03_entities / 07_main). */
   ejectFromTile(cat, col, row) { return this._ejectFromTile(cat, col, row); }
 
+  /**
+   * Множество «c,r» тайлов, которые сейчас опасны (там недавно уничтожили гусеницу).
+   * Используется поиском пути: гусеницы стараются обходить такие места.
+   */
+  dangerSet() {
+    if (!this.dangerTiles || this.dangerTiles.size === 0) return null;
+    return new Set(this.dangerTiles.keys());
+  }
+
+  /**
+   * Ключи «c,r» тыкв, на которые уже нацелены другие гусеницы (seek/grab).
+   * Нужно, чтобы свежие гусеницы выбирали свободную тыкву и не шли «гуськом»
+   * в одну ловушку за одной и той же целью. excludeCat исключает саму гусеницу.
+   */
+  claimedPumpkinKeys(excludeCat) {
+    const s = new Set();
+    for (const c of this.caterpillars) {
+      if (c === excludeCat || c.dead || c.carrying) continue;
+      if ((c.mode === 'seek' || c.mode === 'grab') && c.targetCol >= 0 && c.targetRow >= 0) {
+        s.add(c.targetCol + ',' + c.targetRow);
+      }
+    }
+    return s;
+  }
+
   /** Тыква падает с убитой/испуганной гусеницы. Ищет ближайший свободный тайл. */
   dropPumpkinNear(x, y, data, preferCol, preferRow) {
     const col = Utils.clamp(Math.floor(x / CONFIG.TILE), 0, CONFIG.COLS - 1);
@@ -747,6 +785,15 @@ class GameState {
     }
 
     if (this.status !== 'playing') return;
+
+    // Таймер «опасных» тайлов (места гибели гусениц): тает и очищается.
+    if (this.dangerTiles && this.dangerTiles.size) {
+      for (const [k, v] of this.dangerTiles) {
+        const nv = v - dt;
+        if (nv <= 0) this.dangerTiles.delete(k);
+        else this.dangerTiles.set(k, nv);
+      }
+    }
 
     // Тыквы растут.
     this._updatePumpkins(dt);

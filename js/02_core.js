@@ -59,6 +59,8 @@ const CONFIG = {
     stealTime: 0.45,       // сколько секунд «откусывает»/захватывает тыкву (можно успеть убить)
     repathTime: 0.25,      // если застряла — пересчёт маршрута раз в N сек (короткий: карта меняется часто)
     fearGiveUp: 2.0,       // сколько секунд гусеница терпит ауру пугала, не имея тыквы, прежде чем сдаться и уйти в дупло
+    witnessRadius: 1,      // радиус (клетки, по Чебышёву): гибель соседки в нём гусеница «видит» и меняет цель
+    dangerMemory: 5.0,     // сколько секунд тайл, где уничтожили гусеницу, считается опасным (его обходят)
     pathMaxNodes: 300,     // предохранитель BFS
   },
   // Конечная последовательность волн. spawnInterval — пауза между гусеницами.
@@ -231,8 +233,10 @@ function bfsFrom(startCol, startRow, opts) {
     const cc = cur % W, cr = (cur / W) | 0;
     order.push(cur);
     // Если это тыква-цель — в неё мы «входим», но дальше НЕ идём (сквозь тыквы нельзя).
+    // Стартовый тайл исключение: с него можно сойти, даже если под гусеницей тыква,
+    // которую она по какой-то причине не рассматривает как цель (например, исключила).
     const key = cc + ',' + cr;
-    if (pk && pk.has(key)) {
+    if (cur !== startIdx && pk && pk.has(key)) {
       if (opts.stopAtFirstPumpkin) { foundIdx = cur; break; }
       continue;
     }
@@ -270,22 +274,40 @@ function reconstructPath(prev, startIdx, targetIdx) {
  * Возвращает { path: [[c,r],...], targetIdx (индекс тайла тыквы), targetCol, targetRow }
  * или null, если дойти не до чего.
  * Здесь тыквы — допустимые цели (в них можно войти), а пугала/ловушки/дерево — стены.
+ *
+ * opts (все необязательны):
+ *   exclude   — Set «c,r» тыкв-целей, которые нужно игнорировать (например, уже выбранных
+ *               другой гусеницей или той, к которой гусеница ползла до испуга);
+ *   avoid     — Set «c,r» опасных тайлов (там недавно уничтожили гусеницу): сначала ищем
+ *               путь в обход них, и только если обхода нет — идём как обычно;
+ *   gridOverride — альтернативная сетка (для проверок «а что если»).
  */
-function findPathToNearestPumpkin(sc, sr, gridOverride) {
+function findPathToNearestPumpkin(sc, sr, opts) {
+  opts = opts || {};
   const W = CONFIG.COLS;
+  const grid = opts.gridOverride || Game.grid;
+  const exclude = opts.exclude || null;
+  const avoid = opts.avoid && opts.avoid.size ? opts.avoid : null;
   const pk = new Set();
-  // Цели — только тайлы с тыквой, которые ещё не «заняты» идущей к ним гусеницей смысла нет исключать:
-  // несколько гусениц могут идти к одной тыкве, кто первый — тот и заберёт (остальные перецелятся).
   for (let r = 0; r < CONFIG.ROWS; r++) {
     for (let c = 0; c < W; c++) {
-      const t = (gridOverride || Game.grid)[r * W + c];
-      if (t && t.type === TILE.PUMPKIN) pk.add(c + ',' + r);
+      const t = grid[r * W + c];
+      if (!t || t.type !== TILE.PUMPKIN) continue;
+      const key = c + ',' + r;
+      if (exclude && exclude.has(key)) continue;
+      pk.add(key);
     }
   }
   if (pk.size === 0) return null;
-  // Гусеница уже на тайле тыквы — идти никуда не нужно, можно сразу хватать.
+  // Гусеница уже на тайле тыквы-цели — идти никуда не нужно, можно сразу хватать.
   if (pk.has(sc + ',' + sr)) return { path: [], targetIdx: sr * W + sc, targetCol: sc, targetRow: sr, onTarget: true };
-  const res = bfsFrom(sc, sr, { pumpkinTargets: pk, stopAtFirstPumpkin: true });
+  let res = null;
+  if (avoid) {
+    // Сначала пробуем обойти опасные тайлы (например, капкан, где погибла соседка).
+    res = bfsFrom(sc, sr, { pumpkinTargets: pk, stopAtFirstPumpkin: true, blockedSet: avoid });
+    if (res.foundIdx === -1) res = null;
+  }
+  if (!res) res = bfsFrom(sc, sr, { pumpkinTargets: pk, stopAtFirstPumpkin: true });
   if (res.foundIdx === -1) return null;
   const tc = res.foundIdx % W, tr = (res.foundIdx / W) | 0;
   const path = reconstructPath(res.prev, sr * W + sc, res.foundIdx);
@@ -315,7 +337,8 @@ function tileIsSafeFromFear(col, row) {
  * Возвращает путь [[c,r],...] (без стартового тайла) или null, если безопасных мест нет
  * (например, всё поле в аурах) — тогда гусеница уходит в дупло.
  */
-function findPathToSafeTile(sc, sr) {
+function findPathToSafeTile(sc, sr, opts) {
+  const avoid = opts && opts.avoid && opts.avoid.size ? opts.avoid : null;
   const W = CONFIG.COLS, H = CONFIG.ROWS, N = W * H;
   // Тыквы не считаются проходимыми: отступать нужно на пустой/капканный тайл.
   const pk = null;
@@ -335,6 +358,7 @@ function findPathToSafeTile(sc, sr) {
       if (nc < 0 || nr < 0 || nc >= W || nr >= H) continue;
       const ni = nr * W + nc;
       if (dist[ni] !== -1) continue;
+      if (avoid && avoid.has(nc + ',' + nr)) continue;
       if (!isWalkable(nc, nr, pk)) continue;
       dist[ni] = dist[cur] + 1;
       prev[ni] = cur;

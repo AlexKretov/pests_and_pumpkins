@@ -48,6 +48,7 @@ class Caterpillar {
     this.fleeing = false;     // сейчас в отступлении (режим 'flee')
     this.trailTimer = 0;
     this.repathTimer = 0;
+    this.dangerCheckTimer = 0; // как часто проверять, не ведёт ли маршрут в опасный тайл
     this.pathVersion = -1;    // версия карты, под которую посчитан маршрут
     this.wobble = Math.random() * 10;
     this.dead = false;        // помечена на удаление (убита или сбежала)
@@ -62,9 +63,36 @@ class Caterpillar {
   //  Маршрутизация
   // -------------------------------------------------------------------------
 
-  /** Строит маршрут к ближайшей тыкве. true — если путь найден. */
-  repathToPumpkin() {
-    const res = findPathToNearestPumpkin(this.col, this.row);
+  /**
+   * Строит маршрут к тыкве. true — если путь найден.
+   *
+   * Гусеницы не ходят «гуськом» за одной тыквой и обходят опасные места:
+   *   1) сначала пытаемся выбрать «свободную» тыкву, на которую не нацелена другая
+   *      гусеница (чтобы не выстраиваться в очередь перед ловушкой);
+   *   2) тайлы, где недавно уничтожили гусеницу (там капкан), обходим, если есть обход;
+   *   3) opts.exclude — множество тайлов-тыкв «c,r», которые нельзя брать целью
+   *      (используется, когда гусеница увидела гибель соседки и ищет другую тыкву).
+   */
+  repathToPumpkin(opts) {
+    opts = opts || {};
+    const avoid = Game.dangerSet ? Game.dangerSet() : null;
+    const exclude = opts.exclude || null;
+    let res = null;
+
+    // 1) Свободные тыквы: те, на которые не нацелена ни одна другая гусеница.
+    const claimed = Game.claimedPumpkinKeys ? Game.claimedPumpkinKeys(this) : null;
+    if (claimed && claimed.size) {
+      const ex1 = new Set(claimed);
+      if (exclude) for (const k of exclude) ex1.add(k);
+      res = findPathToNearestPumpkin(this.col, this.row, { exclude: ex1, avoid });
+    }
+    // 2) Любая тыква, кроме явно исключённых.
+    if (!res && exclude && exclude.size) {
+      res = findPathToNearestPumpkin(this.col, this.row, { exclude, avoid });
+    }
+    // 3) Запасной вариант — обычный ближайший путь (иначе гусеница могла бы зависнуть).
+    if (!res) res = findPathToNearestPumpkin(this.col, this.row, { avoid });
+
     this.pathVersion = Game.gridVersion;
     if (res && res.onTarget) {
       // Гусеница уже стоит на тайле тыквы — сразу хватаем.
@@ -90,6 +118,31 @@ class Caterpillar {
     if (this.path.length === 0) { this.mode = 'grab'; this.grabTimer = CONFIG.CAT.stealTime; }
     else this.mode = 'seek';
     return true;
+  }
+
+  /**
+   * Гусеница увидела, что рядом (в радиусе CONFIG.CAT.witnessRadius клеток) уничтожили
+   * другую гусеницу. Она бросает прежнюю цель и выбирает ДРУГУЮ тыкву — не ту, к которой
+   * ползла, и не ту, к которой ползла погибшая, — а место гибели обходит стороной.
+   * Если других тыкв нет (или до них не добраться), остаётся прежний план.
+   */
+  witnessDeath(deadCat) {
+    if (this.dead || this.carrying) return;
+    if (this.mode !== 'seek' && this.mode !== 'grab') return; // с тыквой/в бегах цель не меняем
+    const exclude = new Set();
+    const addIfPumpkin = (c, r) => {
+      if (c < 0 || r < 0) return;
+      const t = Game.tileAt(c, r);
+      if (t && t.type === TILE.PUMPKIN) exclude.add(c + ',' + r);
+    };
+    // Своя прежняя цель.
+    addIfPumpkin(this.targetCol, this.targetRow);
+    // Тыква, к которой ползла погибшая (если она вообще куда-то ползла).
+    if (deadCat && deadCat !== this) addIfPumpkin(deadCat.targetCol, deadCat.targetRow);
+
+    this.panic = Math.max(this.panic, 0.8); // визуально «струсила»
+    this.repathToPumpkin({ exclude });
+    this.dangerCheckTimer = 0;
   }
 
   /** Строит маршрут к дуплу (для возврата с тыквой). */
@@ -279,6 +332,26 @@ class Caterpillar {
 
     // Страховка от застревания: если долго не движемся в режиме seek/grab — пересчёт.
     if (this.mode === 'seek' && this.pathIdx >= this.path.length) this.repathToPumpkin();
+
+    // Периодически проверяем, не ведёт ли маршрут в опасный тайл (там недавно погибла
+    // гусеница — например, сработал капкан). Если да и есть обход — пересчитываем маршрут,
+    // чтобы гусеницы не ползли гуськом в одну и ту же ловушку.
+    this.dangerCheckTimer -= dt;
+    if (this.dangerCheckTimer <= 0) {
+      this.dangerCheckTimer = 0.3;
+      if (this.mode === 'seek' && !this.carrying && Game.dangerSet) {
+        const danger = Game.dangerSet();
+        if (danger && danger.size) {
+          let hit = false;
+          const end = Math.min(this.path.length, this.pathIdx + 4);
+          for (let i = this.pathIdx; i < end; i++) {
+            const n = this.path[i];
+            if (danger.has(n[0] + ',' + n[1])) { hit = true; break; }
+          }
+          if (hit) this.repathToPumpkin();
+        }
+      }
+    }
 
     // Замедление от ауры страха уже учтено в slowMul (его выставляет Game._applyFearAuras).
     // Внутри ауры гусеница не паникует и не пятится: она медленно ползёт к цели и не может

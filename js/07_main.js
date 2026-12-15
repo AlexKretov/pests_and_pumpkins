@@ -393,6 +393,8 @@ const Game = (() => {
     onCaterpillarDied(cat, source) { if (state) state.onCaterpillarDied(cat, source); },
     onCaterpillarEscaped(cat) { if (state) state.onCaterpillarEscaped(cat); },
     onCaterpillarFled(cat) { if (state) state.onCaterpillarFled(cat); },
+    dangerSet() { return state ? state.dangerSet() : null; },
+    claimedPumpkinKeys(excludeCat) { return state ? state.claimedPumpkinKeys(excludeCat) : null; },
     get ui() { return ui; },
     get started() { return started; },
   };

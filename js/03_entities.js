@@ -23,10 +23,12 @@ class Caterpillar {
     this.angle = 0;
 
     // Цепочка сегментов тела (индекс 0 — голова). Обновляется «догонянием» головы.
-    // Гусеницы мельче (чтобы шустро сновали по полю): меньше сегментов/радиус.
+    // Фигурки уменьшены вместе с полем: размеры тела — от базовых 64px-тайлов,
+    // умноженные на масштаб тайла (48/64).
+    const figScale = CONFIG.TILE / 64;
     this.segCount = 6;
-    this.segSpacing = this.fat ? 10 : 7.5;
-    this.bodyR = this.fat ? 11.5 : 8.5;
+    this.segSpacing = (this.fat ? 10 : 7.5) * figScale;
+    this.bodyR = (this.fat ? 11.5 : 8.5) * figScale;
     this.segments = [];
     for (let i = 0; i < this.segCount; i++) this.segments.push({ x: this.x, y: this.y });
 
@@ -49,6 +51,7 @@ class Caterpillar {
     this.trailTimer = 0;
     this.repathTimer = 0;
     this.dangerCheckTimer = 0; // как часто проверять, не ведёт ли маршрут в опасный тайл
+    this.flankSide = null;     // 'top' | 'bottom' — гусеница обходит поле по краю (или null — идёт напрямик)
     this.pathVersion = -1;    // версия карты, под которую посчитан маршрут
     this.wobble = Math.random() * 10;
     this.dead = false;        // помечена на удаление (убита или сбежала)
@@ -75,6 +78,7 @@ class Caterpillar {
    */
   repathToPumpkin(opts) {
     opts = opts || {};
+    this.flankSide = null; // прямой маршрут (обход по краю применяет только спавн — applyFlankRoute)
     const avoid = Game.dangerSet ? Game.dangerSet() : null;
     const exclude = opts.exclude || null;
     let res = null;
@@ -118,6 +122,58 @@ class Caterpillar {
     if (this.path.length === 0) { this.mode = 'grab'; this.grabTimer = CONFIG.CAT.stealTime; }
     else this.mode = 'seek';
     return true;
+  }
+
+  /**
+   * Строит обходной маршрут к уже выбранной тыкве через заданную сторону края поля:
+   * гусеница выходит на кольцевую тропу у дупла (верх или низ), идёт по ней вдоль
+   * края до тайла напротив своей тыквы и заходит на неё сверху/снизу — с неожиданной
+   * стороны, а не напрямик через центр. Возвращает путь [[c,r],...] или null.
+   */
+  buildFlankPath(side, avoid) {
+    if (this.targetCol < 0 || this.targetRow < 0) return null;
+    const top = side === 'top';
+    // Точка выхода на тропу у дупла: сверху — первый тайл тропы восточнее дерева,
+    // снизу — нижний тайл в колонке дупла.
+    const entryCol = top ? 3 : CONFIG.HOLE.col;
+    const entryRow = top ? 0 : CONFIG.ROWS - 1;
+    // Тайл тропы напротив тыквы (целевой колонки).
+    const aboveCol = Utils.clamp(this.targetCol, 1, CONFIG.COLS - 2);
+    const aboveRow = entryRow;
+    const toEntry = findPathToTile(this.col, this.row, entryCol, entryRow, { avoid });
+    if (!toEntry) return null;
+    // Участок вдоль тропы: все тайлы по краю поля от выхода до «своей» колонки.
+    const ring = [];
+    const dir = Math.sign(aboveCol - entryCol);
+    for (let c = entryCol + dir; dir !== 0 && c !== aboveCol + dir; c += dir) ring.push([c, aboveRow]);
+    // Финальный заход с тропы на тыкву.
+    const rest = findPathToTile(aboveCol, aboveRow, this.targetCol, this.targetRow, { avoid });
+    if (!rest) return null;
+    return toEntry.path.concat(ring, rest.path);
+  }
+
+  /**
+   * Пытается заменить прямой маршрут обходным по краю поля (вызывается при спавне
+   * для части гусениц — см. CONFIG.CAT.flankChance). Сторона выбирается случайно;
+   * если выбранный обход слишком длинный, пробуем другой, а если и он длинный —
+   * остаёмся идти напрямик. Цель (тыква) при этом не меняется.
+   */
+  applyFlankRoute() {
+    if (this.dead || this.carrying || this.mode !== 'seek' || !this.path.length) return false;
+    const avoid = Game.dangerSet ? Game.dangerSet() : null;
+    const preferred = Math.random() < 0.5 ? 'top' : 'bottom';
+    const sides = [preferred, preferred === 'top' ? 'bottom' : 'top'];
+    for (const side of sides) {
+      const p = this.buildFlankPath(side, avoid);
+      if (p && p.length > this.path.length && p.length <= this.path.length + CONFIG.CAT.flankMaxExtra) {
+        this.path = p;
+        this.pathIdx = 0;
+        this.flankSide = side;
+        return true;
+      }
+    }
+    this.flankSide = null;
+    return false;
   }
 
   /**
@@ -230,7 +286,7 @@ class Caterpillar {
     if (c === CONFIG.HOLE.col && r === CONFIG.HOLE.row) return true;
     const t = Game.grid[Utils.idx(c, r)];
     // Капкан проходим (срабатывает при наступании), пугало и дерево — стены.
-    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP) return true;
+    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP || t.type === TILE.PERIMETER) return true;
     return this.mode === 'burrow'; // в режиме «прокопки» стены не преграда
   }
 

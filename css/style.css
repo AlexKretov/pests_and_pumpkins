@@ -80,9 +80,10 @@
   }
   #gameCanvas {
     display: block;
-    width: 100%; height: auto;
+    /* Поле и фигурки уменьшены: canvas не тянется на всю ширину сцены, а ограничен 880px */
+    width: min(100%, 880px); height: auto;
     max-width: 100%; max-height: 100%;
-    aspect-ratio: 1024 / 640;
+    aspect-ratio: 864 / 576;
     object-fit: contain;
     border-radius: 12px;
     border: 1px solid var(--border);

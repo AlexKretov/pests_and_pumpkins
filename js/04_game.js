@@ -28,9 +28,9 @@ function findPathToHole(sc, sr, ignoreTowers) {
       if (!isGoal) {
         const t = Game.grid[ni];
         if (!ignoreTowers) {
-          // Назад гусеница идёт по пустым тайлам и по капканам (капкан проходим — она на него
-          // наступит и он сработает); пугала и дерево — стены.
-          const walkable = t.type === TILE.EMPTY || t.type === TILE.TRAP;
+          // Назад гусеница идёт по пустым тайлам, по капканам (капкан проходим — она на него
+          // наступит и он сработает) и по обходной тропе по краю поля; пугала и дерево — стены.
+          const walkable = t.type === TILE.EMPTY || t.type === TILE.TRAP || t.type === TILE.PERIMETER;
           if (!walkable && ni !== startIdx) continue;
         }
         // В режиме прокопки (ignoreTowers) идём напрямую, только дерево объезжаем.
@@ -96,17 +96,23 @@ class GameState {
     this._initMap();
   }
 
-  /** Расставляет дерево и стартовые тыквы. */
+  /** Расставляет тропу по краю поля, дерево и стартовые тыквы. */
   _initMap() {
-    const W = CONFIG.COLS;
+    const W = CONFIG.COLS, H = CONFIG.ROWS;
+    // Кольцевая обходная тропа по краю поля — гусеницы обходят поле сверху, снизу и по бокам.
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        if (Utils.isPerimeter(c, r)) this.grid[r * W + c].type = TILE.PERIMETER;
+      }
+    }
     for (const [c, r] of CONFIG.TREE_TILES) {
       this.grid[r * W + c].type = TILE.TREE;
     }
-    // Стартовые тыквы: расставляем по заранее заданным «хорошим» позициям,
-    // чтобы поле выглядело обжитым, а не случайным.
+    // Стартовые тыквы: расставляем по заранее заданным «хорошим» позициям
+    // внутри поля (сдвиг +1 из-за тропы по краю), чтобы поле выглядело обжитым.
     const preset = [
-      [4, 2], [6, 3], [8, 2], [5, 5], [7, 6], [9, 4], [10, 6],
-      [12, 2], [12, 7], [14, 4], [10, 1], [3, 5], [3, 8], [6, 8],
+      [5, 3], [7, 4], [9, 3], [6, 6], [8, 7], [10, 5], [11, 7],
+      [13, 3], [13, 8], [15, 5], [11, 2], [4, 6], [4, 9], [7, 9],
     ];
     let placed = 0;
     for (const [c, r] of preset) {
@@ -261,6 +267,9 @@ class GameState {
     cat.pathVersion = -1;
     this.caterpillars.push(cat);
     cat.repathToPumpkin();
+    // Часть гусениц идёт не напрямик, а в обход по краю поля (сверху или снизу)
+    // и нападает на тыкву с неожиданной стороны.
+    if (Math.random() < CONFIG.CAT.flankChance) cat.applyFlankRoute();
 
     // Порция пыли/листьев из дупла.
     for (let i = 0; i < (isSurge ? 5 : 3); i++) {
@@ -439,6 +448,7 @@ class GameState {
     const t = this.tileAt(col, row);
     if (!t) return { ok: false, reason: 'Вне поля' };
     if (t.type === TILE.TREE) return { ok: false, reason: 'Здесь дерево' };
+    if (t.type === TILE.PERIMETER) return { ok: false, reason: 'Здесь обходная тропа гусениц по краю поля — ставить нельзя' };
 
     // Для тыквы можно сажать как на пустой тайл, так и «пересаживать» (пустой после продажи).
     if (kind === 'pumpkin') {
@@ -994,9 +1004,7 @@ class GameState {
   _ejectFromTile(cat, col, row) {
     // Если гусеница и так на проходимом тайле — ничего не делаем.
     const cur = this.tileAt(cat.col, cat.row);
-    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN || cur.type === TILE.TREE && false)) return;
-    if (cur && cur.type === TILE.EMPTY) return;
-    if (cur && cur.type === TILE.PUMPKIN) return;
+    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN || cur.type === TILE.PERIMETER)) return;
     // Ищем ближайший проходимый тайл вокруг (по возрастанию расстояния от центра тайла постройки).
     let best = null, bestD = Infinity;
     for (let rad = 1; rad <= 3 && !best; rad++) {
@@ -1006,7 +1014,7 @@ class GameState {
           const nc = col + dc, nr = row + dr;
           if (!Utils.inBounds(nc, nr)) continue;
           const t = this.tileAt(nc, nr);
-          if (t.type !== TILE.EMPTY && t.type !== TILE.PUMPKIN) continue;
+          if (t.type !== TILE.EMPTY && t.type !== TILE.PUMPKIN && t.type !== TILE.PERIMETER) continue;
           const p = Utils.tileCenter(nc, nr);
           const d = Utils.dist(p.x, p.y, cat.x, cat.y);
           if (d < bestD) { bestD = d; best = { x: p.x, y: p.y, c: nc, r: nr }; }

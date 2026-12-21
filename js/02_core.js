@@ -5,16 +5,23 @@
 /** Вся числовая «настройка» игры в одном месте. Меняй здесь — меняется баланс. */
 const CONFIG = {
   // ---- Сетка и отрисовка ---------------------------------------------------
-  COLS: 16,
-  ROWS: 10,
-  TILE: 64,              // логический размер тайла (px); canvas масштабируется целиком
+  // Логическая сетка 18x12 — это внутреннее поле 16x10 плюс кольцевая
+  // обходная тропа толщиной в один тайл по краю поля (верх, низ и бока):
+  // гусеницы ползут по ней вокруг поля и нападают сверху/снизу/сбоку, а не
+  // только через центр. Строить на тропе нельзя (см. TILE.PERIMETER).
+  FIELD_COLS: 16,
+  FIELD_ROWS: 10,
+  COLS: 18,
+  ROWS: 12,
+  TILE: 48,              // логический размер тайла (px) — уменьшен с 64: поле и фигурки мельче (canvas 864x576)
   FIXED_DT: 1 / 60,      // шаг симуляции
   MAX_STEPS_PER_FRAME: 8, // максимум «догоняющих» шагов за кадр (защита от спирали смерти)
   TAU: Math.PI * 2,
 
-  // Тайлы дерева: слева-сверху, 2 ряда по 2 тайла (2×2). Непроходимы, из них спавн.
-  TREE_TILES: [[0, 0], [1, 0], [0, 1], [1, 1]],
-  HOLE: { col: 1, row: 1 }, // дупло — на углу дерева, ближе к полю
+  // Тайлы дерева: слева-сверху внутри поля, 2x2. Непроходимы, из них спавн.
+  // (Сдвинуты на +1: вокруг поля — обходная тропа.)
+  TREE_TILES: [[1, 1], [2, 1], [1, 2], [2, 2]],
+  HOLE: { col: 2, row: 2 }, // дупло — на углу дерева, ближе к полю
 
   // ---- Старт партии --------------------------------------------------------
   START_COINS: 70,
@@ -61,6 +68,8 @@ const CONFIG = {
     fearGiveUp: 2.0,       // сколько секунд гусеница терпит ауру пугала, не имея тыквы, прежде чем сдаться и уйти в дупло
     witnessRadius: 1,      // радиус (клетки, по Чебышёву): гибель соседки в нём гусеница «видит» и меняет цель
     dangerMemory: 5.0,     // сколько секунд тайл, где уничтожили гусеницу, считается опасным (его обходят)
+    flankChance: 0.35,     // доля гусениц, идущих в обход по краю поля (сверху или снизу) к тыкве
+    flankMaxExtra: 14,     // обход не длиннее прямого пути + столько тайлов (иначе гусеница идёт напрямик)
     pathMaxNodes: 300,     // предохранитель BFS
   },
   // Конечная последовательность волн. spawnInterval — пауза между гусеницами.
@@ -114,14 +123,14 @@ const CONFIG = {
   // Расставлены так, чтобы гусеницы всегда могли найти путь к тыквам мимо них.
   // Каждый слот находится не ближе 3 тайлов от дерева (Chebyshev distance).
   DEFENSE_SLOTS: [
-    [4, 2],  // верхний ряд, ближе к центру
-    [6, 3],  // верхний ряд, правее
-    [8, 2],  // верхний ряд, ещё правее
-    [5, 5],  // средний ряд, центр
-    [9, 4],  // средний ряд, правее центра
-    [11, 3], // средний ряд, дальний правый
-    [7, 6],  // нижний средний
-    [12, 7], // нижний правый
+    [5, 3],  // верхний ряд, ближе к центру
+    [7, 4],  // верхний ряд, правее
+    [9, 3],  // верхний ряд, ещё правее
+    [6, 6],  // средний ряд, центр
+    [10, 5], // средний ряд, правее центра
+    [12, 4], // средний ряд, дальний правый
+    [8, 7],  // нижний средний
+    [13, 8], // нижний правый
   ],
   DEFENSE_SLOT_COUNT: 8,  // общее количество слотов (для проверки заполнения)
 
@@ -139,6 +148,7 @@ const TILE = {
   SCARECROW: 'scarecrow',
   TRAP: 'trap',
   TREE: 'tree',
+  PERIMETER: 'perimeter', // кольцевая тропа по краю поля: гусеницы обходят поле сверху/снизу/сбоку, строить нельзя
 };
 /** Стадии роста тыквы (индексы совпадают с PUMPKIN.stages). */
 const STAGE = { SEED: 0, SMALL: 1, MEDIUM: 2, RIPE: 3 };
@@ -160,6 +170,12 @@ const Utils = {
   dist(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); },
   idx(col, row) { return row * CONFIG.COLS + col; },
   inBounds(col, row) { return col >= 0 && row >= 0 && col < CONFIG.COLS && row < CONFIG.ROWS; },
+  /** Кольцевая обходная тропа по краю поля (внешний ряд/столбец сетки). */
+  isPerimeter(col, row) {
+    return col === 0 || row === 0 || col === CONFIG.COLS - 1 || row === CONFIG.ROWS - 1;
+  },
+  /** Внутреннее игровое поле (куда можно сажать/строить) — всё, что не тропа и не дерево. */
+  isField(col, row) { return Utils.inBounds(col, row) && !Utils.isPerimeter(col, row); },
   /** Центр тайла в пикселях логического поля. */
   tileCenter(col, row) { return { x: (col + 0.5) * CONFIG.TILE, y: (row + 0.5) * CONFIG.TILE }; },
   /** Детерминированный «шум» по координатам — для вариаций тыкв и травы. */
@@ -191,13 +207,14 @@ const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
  *  - trap — ПРОХОДИМ: капкан лежит на земле, гусеница наступает на него и срабатывает
  *    (после срабатывания гусеницу выталкивает на соседний тайл, см. _ejectFromTile);
  *  - pumpkin — проходим ТОЛЬКО если он является целью (allowedPumpkinSet);
- *  - empty — проходим всегда.
- * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы.
+ *  - empty и perimeter (обходная тропа по краю поля) — проходимы всегда.
+ * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы,
+ * а также обходить поле по краю и заходить к тыквам с неожиданной стороны.
  */
 function isWalkable(col, row, allowedPumpkinSet) {
   if (!Utils.inBounds(col, row)) return false;
   const t = Game.grid[Utils.idx(col, row)];
-  if (t.type === TILE.EMPTY || t.type === TILE.TRAP) return true;
+  if (t.type === TILE.EMPTY || t.type === TILE.TRAP || t.type === TILE.PERIMETER) return true;
   if (t.type === TILE.PUMPKIN) return allowedPumpkinSet ? allowedPumpkinSet.has(col + ',' + row) : false;
   return false;
 }
@@ -312,6 +329,31 @@ function findPathToNearestPumpkin(sc, sr, opts) {
   const tc = res.foundIdx % W, tr = (res.foundIdx / W) | 0;
   const path = reconstructPath(res.prev, sr * W + sc, res.foundIdx);
   return { path, targetIdx: res.foundIdx, targetCol: tc, targetRow: tr };
+}
+
+/**
+ * Кратчайший путь BFS от (sc,sr) до конкретного тайла (tc,tr) — например, до точки
+ * на обходной тропе по краю поля или до тыквы-цели при заходе с неожиданной стороны.
+ * Тыквы проходимы только если это сам пункт назначения; сквозь чужие тыквы не ходим.
+ * opts.avoid — множество «c,r» опасных тайлов (сначала пробуем обойти их).
+ * Возвращает { path: [[c,r],...], targetCol, targetRow } или null.
+ */
+function findPathToTile(sc, sr, tc, tr, opts) {
+  opts = opts || {};
+  if (!Utils.inBounds(sc, sr) || !Utils.inBounds(tc, tr)) return null;
+  if (sc === tc && sr === tr) return { path: [], targetCol: tc, targetRow: tr };
+  const destIdx = tr * CONFIG.COLS + tc;
+  const destTile = Game.grid[destIdx];
+  const pk = destTile && destTile.type === TILE.PUMPKIN ? new Set([tc + ',' + tr]) : null;
+  const tryBfs = (blockedSet) => bfsFrom(sc, sr, {
+    pumpkinTargets: pk,
+    stopAtFirstPumpkin: !!pk,
+    blockedSet: blockedSet && blockedSet.size ? blockedSet : null,
+  });
+  let res = tryBfs(opts.avoid);
+  if (res.dist[destIdx] === -1 && opts.avoid && opts.avoid.size) res = tryBfs(null); // обхода нет — идём как обычно
+  if (res.dist[destIdx] === -1) return null;
+  return { path: reconstructPath(res.prev, sr * CONFIG.COLS + sc, destIdx), targetCol: tc, targetRow: tr };
 }
 
 /**
@@ -476,7 +518,7 @@ function countSafeRoutesAfterPlacing(col, row, newType, limit, passableOverride)
     const t = Game.grid[r * W + c];
     if (t.type === TILE.TREE || t.type === TILE.SCARECROW) return false;
     if (passableOverride) return true;
-    return t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP;
+    return t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP || t.type === TILE.PERIMETER;
   };
 
   const hc = CONFIG.HOLE.col, hr = CONFIG.HOLE.row;

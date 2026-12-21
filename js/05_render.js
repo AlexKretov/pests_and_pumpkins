@@ -7,8 +7,8 @@
 const Render = (() => {
   let canvas = null, ctx = null;
   let bgCanvas = null;
-  const W = CONFIG.COLS * CONFIG.TILE; // 1024
-  const H = CONFIG.ROWS * CONFIG.TILE; // 640
+  const W = CONFIG.COLS * CONFIG.TILE; // 864 (18 тайлов x 48)
+  const H = CONFIG.ROWS * CONFIG.TILE; // 576 (12 тайлов x 48)
   const T = CONFIG.TILE;
 
   // Палитра — в одном месте, чтобы легко подкрутить настроение.
@@ -38,7 +38,7 @@ const Render = (() => {
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
-    // Логическое разрешение фиксировано (1024×640), физическое — по ширине на экране * dpr.
+    // Логическое разрешение фиксировано (864x576), физическое — по ширине на экране * dpr.
     const targetW = Math.max(320, Math.round((rect.width || W) * dpr));
     const targetH = Math.round(targetW * H / W);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -77,11 +77,32 @@ const Render = (() => {
       }
     }
 
+    // 2b. Обходная тропа по краю поля: земляная дорожка вокруг внутреннего поля —
+    // по ней гусеницы обходят поле сверху/снизу/по бокам и нападают с неожиданной стороны.
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        if (!Utils.isPerimeter(c, r)) continue;
+        g.fillStyle = (c + r) % 2 === 0 ? '#8f6c42' : '#85643c';
+        g.fillRect(c * T, r * T, T, T);
+        // Камешки/пыль на тропе (детерминированно по hash)
+        for (let i = 0; i < 4; i++) {
+          const px = c * T + 4 + Utils.hash(c, r, 40 + i) * (T - 8);
+          const py = r * T + 4 + Utils.hash(c, r, 50 + i) * (T - 8);
+          g.fillStyle = i % 2 === 0 ? 'rgba(60,42,22,0.35)' : 'rgba(220,190,140,0.35)';
+          g.beginPath(); g.arc(px, py, 1 + Utils.hash(c, r, 60 + i) * 1.6, 0, CONFIG.TAU); g.fill();
+        }
+      }
+    }
+    // Граница между тропой и внутренним полем
+    g.strokeStyle = 'rgba(35,60,25,0.6)';
+    g.lineWidth = Math.max(2, T * 0.07);
+    g.strokeRect(T + 1, T + 1, (CONFIG.COLS - 2) * T - 2, (CONFIG.ROWS - 2) * T - 2);
+
     // 3. Травинки и цветочки (детерминированно по hash — картинка не «мигает»)
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
         const isTree = CONFIG.TREE_TILES.some(t => t[0] === c && t[1] === r);
-        if (isTree) continue;
+        if (isTree || Utils.isPerimeter(c, r)) continue;
         const n = 3 + Math.floor(Utils.hash(c, r, 1) * 3);
         for (let i = 0; i < n; i++) {
           const hx = Utils.hash(c, r, 10 + i), hy = Utils.hash(c, r, 20 + i);
@@ -121,9 +142,16 @@ const Render = (() => {
   }
 
   function drawTree(g) {
-    // ВАЖНО: позиция дупла здесь должна совпадать с GameState.holePx (точка спавна
-    // гусениц = центр тайла дупла со смещением). Поэтому дерево не сдвигаем —
-    // иначе гусеницы будут вылезать «мимо» дупла.
+    // Дерево рисуется в «дизайн-пространстве» 128×128 (тайл 64) и масштабируется
+    // под текущий размер тайла — фигурка уменьшилась вместе с полем (48/64).
+    // ВАЖНО: позиция дупла в этом пространстве должна совпадать с GameState.holePx
+    // (точка спавна гусениц), поэтому внутри — относительные координаты от левого
+    // верхнего тайла дерева (hx/hy ниже считаются от него).
+    const treeMinC = Math.min(...CONFIG.TREE_TILES.map(t => t[0]));
+    const treeMinR = Math.min(...CONFIG.TREE_TILES.map(t => t[1]));
+    g.save();
+    g.translate(treeMinC * T, treeMinR * T);
+    g.scale(T / 64, T / 64);
     // Тень под кроной
     g.fillStyle = 'rgba(20,45,15,0.28)';
     g.beginPath(); g.ellipse(78, 118, 86, 36, 0, 0, CONFIG.TAU); g.fill();
@@ -215,6 +243,7 @@ const Render = (() => {
       g.fillStyle = '#d9932f'; g.beginPath(); g.arc(x, y, 4, 0, CONFIG.TAU); g.fill();
       g.fillStyle = '#7a4a1e'; g.beginPath(); g.ellipse(x, y - 4, 4, 2.2, 0, 0, CONFIG.TAU); g.fill();
     }
+    g.restore();
   }
 
   function drawMushroom(g, x, y, s) {
@@ -264,7 +293,7 @@ const Render = (() => {
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
         const t = game.grid[r * CONFIG.COLS + c];
-        if (t.type === TILE.TREE || t.type === TILE.EMPTY) continue;
+        if (t.type === TILE.TREE || t.type === TILE.EMPTY || t.type === TILE.PERIMETER) continue;
         if (t.type === TILE.PUMPKIN) drawPumpkinTile(c, r, t, game.time);
         else if (t.type === TILE.SCARECROW) drawScarecrow(c, r, t, game.time);
         else if (t.type === TILE.TRAP) drawTrap(c, r, t, game.time);
@@ -502,11 +531,11 @@ const Render = (() => {
     const prog = Utils.clamp(tile.grow / need, 0, 1);
     ctx.save();
     ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, CONFIG.TAU); ctx.stroke();
+    ctx.lineWidth = Math.max(2, T * 0.06);
+    ctx.beginPath(); ctx.arc(x, y, T * 0.14, 0, CONFIG.TAU); ctx.stroke();
     ctx.strokeStyle = stage >= 2 ? '#ffd54a' : '#c8ef7a';
     ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + CONFIG.TAU * prog); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, T * 0.14, -Math.PI / 2, -Math.PI / 2 + CONFIG.TAU * prog); ctx.stroke();
     ctx.restore();
   }
 
@@ -519,29 +548,31 @@ const Render = (() => {
     const hit = tile.anim > 0 ? tile.anim / 0.35 : 0; // 1 → 0 при «пугании» (без урона)
     ctx.save();
     ctx.translate(p.x, p.y + T * 0.34);
+    ctx.scale(T / 64, T / 64); // фигурка рисуется в дизайн-тайлах 64 и уменьшена вместе с полем
+    const TT = 64;
     // Тень
     ctx.fillStyle = 'rgba(20,40,10,0.25)';
-    ctx.beginPath(); ctx.ellipse(0, 2, T * 0.26, T * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 2, TT * 0.26, TT * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.rotate(sway);
     const s = 1 + hit * 0.12;
 
     // Столб
     ctx.fillStyle = COL.wood;
-    ctx.fillRect(-4, -T * 0.72, 8, T * 0.74);
+    ctx.fillRect(-4, -TT * 0.72, 8, TT * 0.74);
     ctx.fillStyle = COL.woodDark;
-    ctx.fillRect(2, -T * 0.72, 3, T * 0.74);
+    ctx.fillRect(2, -TT * 0.72, 3, TT * 0.74);
 
     // Перекладина
     ctx.fillStyle = COL.wood;
-    ctx.fillRect(-T * 0.30, -T * 0.50, T * 0.60, 7);
+    ctx.fillRect(-TT * 0.30, -TT * 0.50, TT * 0.60, 7);
 
     // Рукава-солома
     ctx.strokeStyle = '#e3c25a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     for (const dir of [-1, 1]) {
       for (let i = -1; i <= 1; i++) {
         ctx.beginPath();
-        ctx.moveTo(dir * (T * 0.29), -T * 0.47 + 3);
-        ctx.lineTo(dir * (T * 0.40), -T * 0.47 + 3 + i * 5 + Math.sin(time * 5 + i) * 1.5);
+        ctx.moveTo(dir * (TT * 0.29), -TT * 0.47 + 3);
+        ctx.lineTo(dir * (TT * 0.40), -TT * 0.47 + 3 + i * 5 + Math.sin(time * 5 + i) * 1.5);
         ctx.stroke();
       }
     }
@@ -549,49 +580,49 @@ const Render = (() => {
     // Куртка (мешковина)
     ctx.fillStyle = '#5b7fb5';
     ctx.beginPath();
-    ctx.moveTo(-T * 0.18, -T * 0.52);
-    ctx.lineTo(T * 0.18, -T * 0.52);
-    ctx.lineTo(T * 0.21, -T * 0.22);
-    ctx.lineTo(-T * 0.21, -T * 0.22);
+    ctx.moveTo(-TT * 0.18, -TT * 0.52);
+    ctx.lineTo(TT * 0.18, -TT * 0.52);
+    ctx.lineTo(TT * 0.21, -TT * 0.22);
+    ctx.lineTo(-TT * 0.21, -TT * 0.22);
     ctx.closePath(); ctx.fill();
     // заплатка
     ctx.fillStyle = '#c98a4b';
-    ctx.fillRect(-T * 0.13, -T * 0.40, T * 0.11, T * 0.09);
+    ctx.fillRect(-TT * 0.13, -TT * 0.40, TT * 0.11, TT * 0.09);
     // пуговицы
     ctx.fillStyle = '#f5e6b8';
-    ctx.beginPath(); ctx.arc(0, -T * 0.42, 2.2, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(0, -T * 0.32, 2.2, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.42, 2.2, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.32, 2.2, 0, CONFIG.TAU); ctx.fill();
 
     // Голова
     ctx.fillStyle = '#e8c98f';
-    ctx.beginPath(); ctx.arc(0, -T * 0.64, T * 0.155 * s, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.64, TT * 0.155 * s, 0, CONFIG.TAU); ctx.fill();
     // Глаза-крестики / точки
     ctx.fillStyle = COL.ink;
-    ctx.beginPath(); ctx.arc(-5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-5, -TT * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, -TT * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
     // Улыбка
     ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(0, -T * 0.62, 5.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.62, 5.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     // Румянец
     ctx.fillStyle = 'rgba(220,90,70,0.35)';
-    ctx.beginPath(); ctx.arc(-9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-9, -TT * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(9, -TT * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
 
     // Шляпа
     ctx.fillStyle = '#7b5a2c';
-    ctx.beginPath(); ctx.ellipse(0, -T * 0.76, T * 0.24, T * 0.065, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -TT * 0.76, TT * 0.24, TT * 0.065, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = '#8f6a36';
     ctx.beginPath();
-    ctx.moveTo(-T * 0.13, -T * 0.77);
-    ctx.quadraticCurveTo(-T * 0.11, -T * 0.99, 0, -T * 0.97);
-    ctx.quadraticCurveTo(T * 0.11, -T * 0.99, T * 0.13, -T * 0.77);
+    ctx.moveTo(-TT * 0.13, -TT * 0.77);
+    ctx.quadraticCurveTo(-TT * 0.11, -TT * 0.99, 0, -TT * 0.97);
+    ctx.quadraticCurveTo(TT * 0.11, -TT * 0.99, TT * 0.13, -TT * 0.77);
     ctx.closePath(); ctx.fill();
     // Лента на шляпе — цвет/количество полосок по уровню
     const lvl = tile.level || 1;
     ctx.fillStyle = lvl >= 4 ? '#e94f37' : lvl === 3 ? '#d98a2b' : lvl === 2 ? '#4f9ad9' : '#c9b37a';
-    ctx.fillRect(-T * 0.128, -T * 0.84, T * 0.256, 5);
+    ctx.fillRect(-TT * 0.128, -TT * 0.84, TT * 0.256, 5);
     // Звёздочки уровня над шляпой
-    drawLevelStars(p.x, p.y - T * 0.52 - T * 0.34, lvl, CONFIG.SCARECROW.maxLevel);
+    drawLevelStars(0, -TT * 1.20, lvl, CONFIG.SCARECROW.maxLevel); // локально над шляпой (раньше были мировые координаты под translate — звёздочки уезжали за поле)
 
     ctx.restore();
 
@@ -628,20 +659,22 @@ const Render = (() => {
     const snap = tile.anim > 0 ? Math.sin((1 - tile.anim / 0.45) * Math.PI) : 0; // 0→1→0 при срабатывании
     ctx.save();
     ctx.translate(p.x, p.y);
+    ctx.scale(T / 64, T / 64); // фигурка рисуется в дизайн-тайлах 64 и уменьшена вместе с полем
+    const TT = 64;
 
     // Земляная ямка
     ctx.fillStyle = 'rgba(70,50,30,0.45)';
-    ctx.beginPath(); ctx.ellipse(0, T * 0.14, T * 0.42, T * 0.22, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.14, TT * 0.42, TT * 0.22, 0, 0, CONFIG.TAU); ctx.fill();
 
     // Деревянное основание (круг)
     ctx.fillStyle = COL.woodDark;
-    ctx.beginPath(); ctx.ellipse(0, T * 0.12, T * 0.38, T * 0.19, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.12, TT * 0.38, TT * 0.19, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = COL.wood;
-    ctx.beginPath(); ctx.ellipse(0, T * 0.08, T * 0.36, T * 0.17, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.08, TT * 0.36, TT * 0.17, 0, 0, CONFIG.TAU); ctx.fill();
     // доски
     ctx.strokeStyle = 'rgba(50,30,10,0.4)'; ctx.lineWidth = 1.5;
     for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(i * T * 0.18, T * 0.08 - T * 0.15); ctx.lineTo(i * T * 0.18, T * 0.08 + T * 0.15); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(i * TT * 0.18, TT * 0.08 - TT * 0.15); ctx.lineTo(i * TT * 0.18, TT * 0.08 + TT * 0.15); ctx.stroke();
     }
 
     // Челюсти: 2 дуги с зубьями. При взводе раскрыты, при срабатывании схлопываются.
@@ -649,13 +682,13 @@ const Render = (() => {
     const half = (openAngle * (1 - snap * 0.85)) * 0.9;
     for (const side of [-1, 1]) {
       ctx.save();
-      ctx.translate(0, T * 0.06);
+      ctx.translate(0, TT * 0.06);
       ctx.rotate(side * half);
       // Дуга челюсти
       ctx.strokeStyle = armed ? COL.metal : '#7c848e';
       ctx.lineWidth = 5;
       ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(0, 0, T * 0.28, side > 0 ? -Math.PI * 0.85 : Math.PI * 0.15, side > 0 ? -Math.PI * 0.15 : Math.PI * 0.85, side < 0);
+      ctx.beginPath(); ctx.arc(0, 0, TT * 0.28, side > 0 ? -Math.PI * 0.85 : Math.PI * 0.15, side > 0 ? -Math.PI * 0.15 : Math.PI * 0.85, side < 0);
       ctx.stroke();
       // Зубья
       ctx.fillStyle = armed ? COL.metalLight : '#a7aeb6';
@@ -664,7 +697,7 @@ const Render = (() => {
         // Позиция на дуге — проще через параметр
         const ang = side > 0 ? (-Math.PI * 0.8 + (i / 4) * Math.PI * 0.6) : (Math.PI * 0.2 + (i / 4) * Math.PI * 0.6);
         void a;
-        const bx = Math.cos(ang) * T * 0.28, by = Math.sin(ang) * T * 0.28;
+        const bx = Math.cos(ang) * TT * 0.28, by = Math.sin(ang) * TT * 0.28;
         ctx.beginPath();
         ctx.moveTo(bx - 3, by - 3);
         ctx.lineTo(bx + Math.cos(ang) * 9, by + Math.sin(ang) * 9);
@@ -676,12 +709,12 @@ const Render = (() => {
 
     // Пружина в центре
     ctx.fillStyle = armed ? '#8a949f' : '#5e666f';
-    ctx.beginPath(); ctx.arc(0, T * 0.08, 6, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, TT * 0.08, 6, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = armed ? '#ffd54a' : '#6b4a1e';
-    ctx.beginPath(); ctx.arc(0, T * 0.08, 2.6, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, TT * 0.08, 2.6, 0, CONFIG.TAU); ctx.fill();
 
     // Звёздочки уровня
-    drawLevelStars(0, -T * 0.40, tile.level || 1, CONFIG.TRAP.maxLevel);
+    drawLevelStars(0, -TT * 0.40, tile.level || 1, CONFIG.TRAP.maxLevel);
 
     ctx.restore();
 
@@ -869,8 +902,8 @@ const Render = (() => {
 
     // Полоска HP (если повреждена или жирная)
     if (cat.hp < cat.maxHp || cat.fat) {
-      const bw = Math.max(28, r * 3.2), bh = 5;
-      const bx = cat.x - bw / 2, by = cat.y - hr - 16;
+      const bw = Math.max(20, r * 3.2), bh = 5;
+      const bx = cat.x - bw / 2, by = cat.y - hr - hr * 1.1;
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
       roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 3); ctx.fill();
       const frac = Utils.clamp(cat.hp / cat.maxHp, 0, 1);
@@ -883,7 +916,7 @@ const Render = (() => {
       for (let i = 0; i < 3; i++) {
         const a = time * 5 + i * (CONFIG.TAU / 3);
         ctx.fillStyle = '#ffe066';
-        star(ctx, head.x + Math.cos(a) * 15, head.y - hr - 12 + Math.sin(a) * 4, 4.5, 1.8, 4);
+        star(ctx, head.x + Math.cos(a) * hr * 1.7, head.y - hr - hr * 0.9 + Math.sin(a) * 4, 4.5, 1.8, 4);
         ctx.fill();
       }
     }
@@ -951,6 +984,14 @@ const Render = (() => {
     // Для пугала: в режиме выбора показываем запретную зону вокруг дерева
     // (тайлы, где пугало ставить нельзя — красная штриховка).
     if (ui.selectedBuild === 'scarecrow') {
+      // Быстрая локальная проверка «можно ли сюда пугало» без canPlace(): слот обороны,
+      // пустой тайл внутреннего поля и достаточная дистанция от дерева. (Полный canPlace
+      // с BFS по всем тайлам каждый кадр был бы слишком дорог.)
+      const canPlaceScarecrowHere = (cc, rr) => {
+        const tt = game.tileAt(cc, rr);
+        return !!tt && tt.type === TILE.EMPTY && canPlaceDefenseHere(cc, rr) &&
+          CONFIG.DEFENSE_SLOTS.some(s => s[0] === cc && s[1] === rr);
+      };
       ctx.save();
       ctx.fillStyle = 'rgba(255,80,60,0.13)';
       for (let rr = 0; rr < CONFIG.ROWS; rr++) {

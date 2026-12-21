@@ -86,9 +86,10 @@
   }
   #gameCanvas {
     display: block;
-    width: 100%; height: auto;
+    /* Поле и фигурки уменьшены: canvas не тянется на всю ширину сцены, а ограничен 880px */
+    width: min(100%, 880px); height: auto;
     max-width: 100%; max-height: 100%;
-    aspect-ratio: 1024 / 640;
+    aspect-ratio: 864 / 576;
     object-fit: contain;
     border-radius: 12px;
     border: 1px solid var(--border);
@@ -344,7 +345,7 @@
   <!-- ================= Поле + магазин ================= -->
   <div id="main">
     <div id="stage">
-      <canvas id="gameCanvas" width="1024" height="640" aria-label="Игровое поле"></canvas>
+      <canvas id="gameCanvas" width="864" height="576" aria-label="Игровое поле"></canvas>
       <div id="toasts"></div>
 
       <!-- Стартовый экран -->
@@ -353,7 +354,7 @@
           <h1><span class="t-pump">🎃</span> Тыквы <span class="t-cat">&amp; гусеницы</span></h1>
           <div class="subtitle">Оборона тыквенного поля от прожорливых гусениц</div>
           <ul class="howto">
-            <li>Гусеницы лезут из <b>дупла</b> слева-сверху, хватают ближайшую тыкву и тащат её обратно. Каждая кража делает поток злее: <b>+2 гусеницы</b> и новые «жирные» враги.</li>
+            <li>Гусеницы лезут из <b>дупла</b> слева-сверху, хватают ближайшую тыкву и тащат её обратно. Часть гусениц обходит поле по <b>тропе по краю</b> — сверху или снизу — и нападает с неожиданной стороны; на тропе строить нельзя. Каждая кража делает поток злее: <b>+2 гусеницы</b> и новые «жирные» враги.</li>
             <li>Не дай украсть <b>10 тыкв</b> и не позволь гусеницам расплодиться. Когда закончатся все <b>8 волн</b> — победа!</li>
             <li>Клик по <b>спелой оранжевой</b> тыкве — продать её за монеты (или кнопка <b>«Продать спелые»</b>, клавиша 5). Недозрелую продать нельзя.</li>
             <li>На монеты ставь <b>пугала</b> (1), <b>капканы</b> (2) и <b>сажай тыквы</b> (3). Пугала только <b>отпугивают</b> (замедляют, сбивают тыквы с лап) и не наносят урона — убивают только капканы. Пугало нельзя ставить ближе 3 тайлов к дереву. Клик по постройке — улучшение (4), снос и перезарядка.</li>
@@ -584,16 +585,23 @@ const Sound = (() => {
 /** Вся числовая «настройка» игры в одном месте. Меняй здесь — меняется баланс. */
 const CONFIG = {
   // ---- Сетка и отрисовка ---------------------------------------------------
-  COLS: 16,
-  ROWS: 10,
-  TILE: 64,              // логический размер тайла (px); canvas масштабируется целиком
+  // Логическая сетка 18x12 — это внутреннее поле 16x10 плюс кольцевая
+  // обходная тропа толщиной в один тайл по краю поля (верх, низ и бока):
+  // гусеницы ползут по ней вокруг поля и нападают сверху/снизу/сбоку, а не
+  // только через центр. Строить на тропе нельзя (см. TILE.PERIMETER).
+  FIELD_COLS: 16,
+  FIELD_ROWS: 10,
+  COLS: 18,
+  ROWS: 12,
+  TILE: 48,              // логический размер тайла (px) — уменьшен с 64: поле и фигурки мельче (canvas 864x576)
   FIXED_DT: 1 / 60,      // шаг симуляции
   MAX_STEPS_PER_FRAME: 8, // максимум «догоняющих» шагов за кадр (защита от спирали смерти)
   TAU: Math.PI * 2,
 
-  // Тайлы дерева: слева-сверху, 2 ряда по 2 тайла (2×2). Непроходимы, из них спавн.
-  TREE_TILES: [[0, 0], [1, 0], [0, 1], [1, 1]],
-  HOLE: { col: 1, row: 1 }, // дупло — на углу дерева, ближе к полю
+  // Тайлы дерева: слева-сверху внутри поля, 2x2. Непроходимы, из них спавн.
+  // (Сдвинуты на +1: вокруг поля — обходная тропа.)
+  TREE_TILES: [[1, 1], [2, 1], [1, 2], [2, 2]],
+  HOLE: { col: 2, row: 2 }, // дупло — на углу дерева, ближе к полю
 
   // ---- Старт партии --------------------------------------------------------
   START_COINS: 70,
@@ -640,6 +648,8 @@ const CONFIG = {
     fearGiveUp: 2.0,       // сколько секунд гусеница терпит ауру пугала, не имея тыквы, прежде чем сдаться и уйти в дупло
     witnessRadius: 1,      // радиус (клетки, по Чебышёву): гибель соседки в нём гусеница «видит» и меняет цель
     dangerMemory: 5.0,     // сколько секунд тайл, где уничтожили гусеницу, считается опасным (его обходят)
+    flankChance: 0.35,     // доля гусениц, идущих в обход по краю поля (сверху или снизу) к тыкве
+    flankMaxExtra: 14,     // обход не длиннее прямого пути + столько тайлов (иначе гусеница идёт напрямик)
     pathMaxNodes: 300,     // предохранитель BFS
   },
   // Конечная последовательность волн. spawnInterval — пауза между гусеницами.
@@ -693,14 +703,14 @@ const CONFIG = {
   // Расставлены так, чтобы гусеницы всегда могли найти путь к тыквам мимо них.
   // Каждый слот находится не ближе 3 тайлов от дерева (Chebyshev distance).
   DEFENSE_SLOTS: [
-    [4, 2],  // верхний ряд, ближе к центру
-    [6, 3],  // верхний ряд, правее
-    [8, 2],  // верхний ряд, ещё правее
-    [5, 5],  // средний ряд, центр
-    [9, 4],  // средний ряд, правее центра
-    [11, 3], // средний ряд, дальний правый
-    [7, 6],  // нижний средний
-    [12, 7], // нижний правый
+    [5, 3],  // верхний ряд, ближе к центру
+    [7, 4],  // верхний ряд, правее
+    [9, 3],  // верхний ряд, ещё правее
+    [6, 6],  // средний ряд, центр
+    [10, 5], // средний ряд, правее центра
+    [12, 4], // средний ряд, дальний правый
+    [8, 7],  // нижний средний
+    [13, 8], // нижний правый
   ],
   DEFENSE_SLOT_COUNT: 8,  // общее количество слотов (для проверки заполнения)
 
@@ -718,6 +728,7 @@ const TILE = {
   SCARECROW: 'scarecrow',
   TRAP: 'trap',
   TREE: 'tree',
+  PERIMETER: 'perimeter', // кольцевая тропа по краю поля: гусеницы обходят поле сверху/снизу/сбоку, строить нельзя
 };
 /** Стадии роста тыквы (индексы совпадают с PUMPKIN.stages). */
 const STAGE = { SEED: 0, SMALL: 1, MEDIUM: 2, RIPE: 3 };
@@ -739,6 +750,12 @@ const Utils = {
   dist(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); },
   idx(col, row) { return row * CONFIG.COLS + col; },
   inBounds(col, row) { return col >= 0 && row >= 0 && col < CONFIG.COLS && row < CONFIG.ROWS; },
+  /** Кольцевая обходная тропа по краю поля (внешний ряд/столбец сетки). */
+  isPerimeter(col, row) {
+    return col === 0 || row === 0 || col === CONFIG.COLS - 1 || row === CONFIG.ROWS - 1;
+  },
+  /** Внутреннее игровое поле (куда можно сажать/строить) — всё, что не тропа и не дерево. */
+  isField(col, row) { return Utils.inBounds(col, row) && !Utils.isPerimeter(col, row); },
   /** Центр тайла в пикселях логического поля. */
   tileCenter(col, row) { return { x: (col + 0.5) * CONFIG.TILE, y: (row + 0.5) * CONFIG.TILE }; },
   /** Детерминированный «шум» по координатам — для вариаций тыкв и травы. */
@@ -770,13 +787,14 @@ const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
  *  - trap — ПРОХОДИМ: капкан лежит на земле, гусеница наступает на него и срабатывает
  *    (после срабатывания гусеницу выталкивает на соседний тайл, см. _ejectFromTile);
  *  - pumpkin — проходим ТОЛЬКО если он является целью (allowedPumpkinSet);
- *  - empty — проходим всегда.
- * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы.
+ *  - empty и perimeter (обходная тропа по краю поля) — проходимы всегда.
+ * Это позволяет гусенице «войти» в тайл тыквы и забрать её, но не ходить сквозь тыквы,
+ * а также обходить поле по краю и заходить к тыквам с неожиданной стороны.
  */
 function isWalkable(col, row, allowedPumpkinSet) {
   if (!Utils.inBounds(col, row)) return false;
   const t = Game.grid[Utils.idx(col, row)];
-  if (t.type === TILE.EMPTY || t.type === TILE.TRAP) return true;
+  if (t.type === TILE.EMPTY || t.type === TILE.TRAP || t.type === TILE.PERIMETER) return true;
   if (t.type === TILE.PUMPKIN) return allowedPumpkinSet ? allowedPumpkinSet.has(col + ',' + row) : false;
   return false;
 }
@@ -891,6 +909,31 @@ function findPathToNearestPumpkin(sc, sr, opts) {
   const tc = res.foundIdx % W, tr = (res.foundIdx / W) | 0;
   const path = reconstructPath(res.prev, sr * W + sc, res.foundIdx);
   return { path, targetIdx: res.foundIdx, targetCol: tc, targetRow: tr };
+}
+
+/**
+ * Кратчайший путь BFS от (sc,sr) до конкретного тайла (tc,tr) — например, до точки
+ * на обходной тропе по краю поля или до тыквы-цели при заходе с неожиданной стороны.
+ * Тыквы проходимы только если это сам пункт назначения; сквозь чужие тыквы не ходим.
+ * opts.avoid — множество «c,r» опасных тайлов (сначала пробуем обойти их).
+ * Возвращает { path: [[c,r],...], targetCol, targetRow } или null.
+ */
+function findPathToTile(sc, sr, tc, tr, opts) {
+  opts = opts || {};
+  if (!Utils.inBounds(sc, sr) || !Utils.inBounds(tc, tr)) return null;
+  if (sc === tc && sr === tr) return { path: [], targetCol: tc, targetRow: tr };
+  const destIdx = tr * CONFIG.COLS + tc;
+  const destTile = Game.grid[destIdx];
+  const pk = destTile && destTile.type === TILE.PUMPKIN ? new Set([tc + ',' + tr]) : null;
+  const tryBfs = (blockedSet) => bfsFrom(sc, sr, {
+    pumpkinTargets: pk,
+    stopAtFirstPumpkin: !!pk,
+    blockedSet: blockedSet && blockedSet.size ? blockedSet : null,
+  });
+  let res = tryBfs(opts.avoid);
+  if (res.dist[destIdx] === -1 && opts.avoid && opts.avoid.size) res = tryBfs(null); // обхода нет — идём как обычно
+  if (res.dist[destIdx] === -1) return null;
+  return { path: reconstructPath(res.prev, sr * CONFIG.COLS + sc, destIdx), targetCol: tc, targetRow: tr };
 }
 
 /**
@@ -1055,7 +1098,7 @@ function countSafeRoutesAfterPlacing(col, row, newType, limit, passableOverride)
     const t = Game.grid[r * W + c];
     if (t.type === TILE.TREE || t.type === TILE.SCARECROW) return false;
     if (passableOverride) return true;
-    return t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP;
+    return t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP || t.type === TILE.PERIMETER;
   };
 
   const hc = CONFIG.HOLE.col, hr = CONFIG.HOLE.row;
@@ -1158,10 +1201,12 @@ class Caterpillar {
     this.angle = 0;
 
     // Цепочка сегментов тела (индекс 0 — голова). Обновляется «догонянием» головы.
-    // Гусеницы мельче (чтобы шустро сновали по полю): меньше сегментов/радиус.
+    // Фигурки уменьшены вместе с полем: размеры тела — от базовых 64px-тайлов,
+    // умноженные на масштаб тайла (48/64).
+    const figScale = CONFIG.TILE / 64;
     this.segCount = 6;
-    this.segSpacing = this.fat ? 10 : 7.5;
-    this.bodyR = this.fat ? 11.5 : 8.5;
+    this.segSpacing = (this.fat ? 10 : 7.5) * figScale;
+    this.bodyR = (this.fat ? 11.5 : 8.5) * figScale;
     this.segments = [];
     for (let i = 0; i < this.segCount; i++) this.segments.push({ x: this.x, y: this.y });
 
@@ -1184,6 +1229,7 @@ class Caterpillar {
     this.trailTimer = 0;
     this.repathTimer = 0;
     this.dangerCheckTimer = 0; // как часто проверять, не ведёт ли маршрут в опасный тайл
+    this.flankSide = null;     // 'top' | 'bottom' — гусеница обходит поле по краю (или null — идёт напрямик)
     this.pathVersion = -1;    // версия карты, под которую посчитан маршрут
     this.wobble = Math.random() * 10;
     this.dead = false;        // помечена на удаление (убита или сбежала)
@@ -1210,6 +1256,7 @@ class Caterpillar {
    */
   repathToPumpkin(opts) {
     opts = opts || {};
+    this.flankSide = null; // прямой маршрут (обход по краю применяет только спавн — applyFlankRoute)
     const avoid = Game.dangerSet ? Game.dangerSet() : null;
     const exclude = opts.exclude || null;
     let res = null;
@@ -1253,6 +1300,58 @@ class Caterpillar {
     if (this.path.length === 0) { this.mode = 'grab'; this.grabTimer = CONFIG.CAT.stealTime; }
     else this.mode = 'seek';
     return true;
+  }
+
+  /**
+   * Строит обходной маршрут к уже выбранной тыкве через заданную сторону края поля:
+   * гусеница выходит на кольцевую тропу у дупла (верх или низ), идёт по ней вдоль
+   * края до тайла напротив своей тыквы и заходит на неё сверху/снизу — с неожиданной
+   * стороны, а не напрямик через центр. Возвращает путь [[c,r],...] или null.
+   */
+  buildFlankPath(side, avoid) {
+    if (this.targetCol < 0 || this.targetRow < 0) return null;
+    const top = side === 'top';
+    // Точка выхода на тропу у дупла: сверху — первый тайл тропы восточнее дерева,
+    // снизу — нижний тайл в колонке дупла.
+    const entryCol = top ? 3 : CONFIG.HOLE.col;
+    const entryRow = top ? 0 : CONFIG.ROWS - 1;
+    // Тайл тропы напротив тыквы (целевой колонки).
+    const aboveCol = Utils.clamp(this.targetCol, 1, CONFIG.COLS - 2);
+    const aboveRow = entryRow;
+    const toEntry = findPathToTile(this.col, this.row, entryCol, entryRow, { avoid });
+    if (!toEntry) return null;
+    // Участок вдоль тропы: все тайлы по краю поля от выхода до «своей» колонки.
+    const ring = [];
+    const dir = Math.sign(aboveCol - entryCol);
+    for (let c = entryCol + dir; dir !== 0 && c !== aboveCol + dir; c += dir) ring.push([c, aboveRow]);
+    // Финальный заход с тропы на тыкву.
+    const rest = findPathToTile(aboveCol, aboveRow, this.targetCol, this.targetRow, { avoid });
+    if (!rest) return null;
+    return toEntry.path.concat(ring, rest.path);
+  }
+
+  /**
+   * Пытается заменить прямой маршрут обходным по краю поля (вызывается при спавне
+   * для части гусениц — см. CONFIG.CAT.flankChance). Сторона выбирается случайно;
+   * если выбранный обход слишком длинный, пробуем другой, а если и он длинный —
+   * остаёмся идти напрямик. Цель (тыква) при этом не меняется.
+   */
+  applyFlankRoute() {
+    if (this.dead || this.carrying || this.mode !== 'seek' || !this.path.length) return false;
+    const avoid = Game.dangerSet ? Game.dangerSet() : null;
+    const preferred = Math.random() < 0.5 ? 'top' : 'bottom';
+    const sides = [preferred, preferred === 'top' ? 'bottom' : 'top'];
+    for (const side of sides) {
+      const p = this.buildFlankPath(side, avoid);
+      if (p && p.length > this.path.length && p.length <= this.path.length + CONFIG.CAT.flankMaxExtra) {
+        this.path = p;
+        this.pathIdx = 0;
+        this.flankSide = side;
+        return true;
+      }
+    }
+    this.flankSide = null;
+    return false;
   }
 
   /**
@@ -1365,7 +1464,7 @@ class Caterpillar {
     if (c === CONFIG.HOLE.col && r === CONFIG.HOLE.row) return true;
     const t = Game.grid[Utils.idx(c, r)];
     // Капкан проходим (срабатывает при наступании), пугало и дерево — стены.
-    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP) return true;
+    if (t.type === TILE.EMPTY || t.type === TILE.PUMPKIN || t.type === TILE.TRAP || t.type === TILE.PERIMETER) return true;
     return this.mode === 'burrow'; // в режиме «прокопки» стены не преграда
   }
 
@@ -1726,9 +1825,9 @@ function findPathToHole(sc, sr, ignoreTowers) {
       if (!isGoal) {
         const t = Game.grid[ni];
         if (!ignoreTowers) {
-          // Назад гусеница идёт по пустым тайлам и по капканам (капкан проходим — она на него
-          // наступит и он сработает); пугала и дерево — стены.
-          const walkable = t.type === TILE.EMPTY || t.type === TILE.TRAP;
+          // Назад гусеница идёт по пустым тайлам, по капканам (капкан проходим — она на него
+          // наступит и он сработает) и по обходной тропе по краю поля; пугала и дерево — стены.
+          const walkable = t.type === TILE.EMPTY || t.type === TILE.TRAP || t.type === TILE.PERIMETER;
           if (!walkable && ni !== startIdx) continue;
         }
         // В режиме прокопки (ignoreTowers) идём напрямую, только дерево объезжаем.
@@ -1794,17 +1893,23 @@ class GameState {
     this._initMap();
   }
 
-  /** Расставляет дерево и стартовые тыквы. */
+  /** Расставляет тропу по краю поля, дерево и стартовые тыквы. */
   _initMap() {
-    const W = CONFIG.COLS;
+    const W = CONFIG.COLS, H = CONFIG.ROWS;
+    // Кольцевая обходная тропа по краю поля — гусеницы обходят поле сверху, снизу и по бокам.
+    for (let r = 0; r < H; r++) {
+      for (let c = 0; c < W; c++) {
+        if (Utils.isPerimeter(c, r)) this.grid[r * W + c].type = TILE.PERIMETER;
+      }
+    }
     for (const [c, r] of CONFIG.TREE_TILES) {
       this.grid[r * W + c].type = TILE.TREE;
     }
-    // Стартовые тыквы: расставляем по заранее заданным «хорошим» позициям,
-    // чтобы поле выглядело обжитым, а не случайным.
+    // Стартовые тыквы: расставляем по заранее заданным «хорошим» позициям
+    // внутри поля (сдвиг +1 из-за тропы по краю), чтобы поле выглядело обжитым.
     const preset = [
-      [4, 2], [6, 3], [8, 2], [5, 5], [7, 6], [9, 4], [10, 6],
-      [12, 2], [12, 7], [14, 4], [10, 1], [3, 5], [3, 8], [6, 8],
+      [5, 3], [7, 4], [9, 3], [6, 6], [8, 7], [10, 5], [11, 7],
+      [13, 3], [13, 8], [15, 5], [11, 2], [4, 6], [4, 9], [7, 9],
     ];
     let placed = 0;
     for (const [c, r] of preset) {
@@ -1959,6 +2064,9 @@ class GameState {
     cat.pathVersion = -1;
     this.caterpillars.push(cat);
     cat.repathToPumpkin();
+    // Часть гусениц идёт не напрямик, а в обход по краю поля (сверху или снизу)
+    // и нападает на тыкву с неожиданной стороны.
+    if (Math.random() < CONFIG.CAT.flankChance) cat.applyFlankRoute();
 
     // Порция пыли/листьев из дупла.
     for (let i = 0; i < (isSurge ? 5 : 3); i++) {
@@ -2137,6 +2245,7 @@ class GameState {
     const t = this.tileAt(col, row);
     if (!t) return { ok: false, reason: 'Вне поля' };
     if (t.type === TILE.TREE) return { ok: false, reason: 'Здесь дерево' };
+    if (t.type === TILE.PERIMETER) return { ok: false, reason: 'Здесь обходная тропа гусениц по краю поля — ставить нельзя' };
 
     // Для тыквы можно сажать как на пустой тайл, так и «пересаживать» (пустой после продажи).
     if (kind === 'pumpkin') {
@@ -2692,9 +2801,7 @@ class GameState {
   _ejectFromTile(cat, col, row) {
     // Если гусеница и так на проходимом тайле — ничего не делаем.
     const cur = this.tileAt(cat.col, cat.row);
-    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN || cur.type === TILE.TREE && false)) return;
-    if (cur && cur.type === TILE.EMPTY) return;
-    if (cur && cur.type === TILE.PUMPKIN) return;
+    if (cur && (cur.type === TILE.EMPTY || cur.type === TILE.PUMPKIN || cur.type === TILE.PERIMETER)) return;
     // Ищем ближайший проходимый тайл вокруг (по возрастанию расстояния от центра тайла постройки).
     let best = null, bestD = Infinity;
     for (let rad = 1; rad <= 3 && !best; rad++) {
@@ -2704,7 +2811,7 @@ class GameState {
           const nc = col + dc, nr = row + dr;
           if (!Utils.inBounds(nc, nr)) continue;
           const t = this.tileAt(nc, nr);
-          if (t.type !== TILE.EMPTY && t.type !== TILE.PUMPKIN) continue;
+          if (t.type !== TILE.EMPTY && t.type !== TILE.PUMPKIN && t.type !== TILE.PERIMETER) continue;
           const p = Utils.tileCenter(nc, nr);
           const d = Utils.dist(p.x, p.y, cat.x, cat.y);
           if (d < bestD) { bestD = d; best = { x: p.x, y: p.y, c: nc, r: nr }; }
@@ -2732,8 +2839,8 @@ class GameState {
 const Render = (() => {
   let canvas = null, ctx = null;
   let bgCanvas = null;
-  const W = CONFIG.COLS * CONFIG.TILE; // 1024
-  const H = CONFIG.ROWS * CONFIG.TILE; // 640
+  const W = CONFIG.COLS * CONFIG.TILE; // 864 (18 тайлов x 48)
+  const H = CONFIG.ROWS * CONFIG.TILE; // 576 (12 тайлов x 48)
   const T = CONFIG.TILE;
 
   // Палитра — в одном месте, чтобы легко подкрутить настроение.
@@ -2763,7 +2870,7 @@ const Render = (() => {
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
-    // Логическое разрешение фиксировано (1024×640), физическое — по ширине на экране * dpr.
+    // Логическое разрешение фиксировано (864x576), физическое — по ширине на экране * dpr.
     const targetW = Math.max(320, Math.round((rect.width || W) * dpr));
     const targetH = Math.round(targetW * H / W);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -2802,11 +2909,32 @@ const Render = (() => {
       }
     }
 
+    // 2b. Обходная тропа по краю поля: земляная дорожка вокруг внутреннего поля —
+    // по ней гусеницы обходят поле сверху/снизу/по бокам и нападают с неожиданной стороны.
+    for (let r = 0; r < CONFIG.ROWS; r++) {
+      for (let c = 0; c < CONFIG.COLS; c++) {
+        if (!Utils.isPerimeter(c, r)) continue;
+        g.fillStyle = (c + r) % 2 === 0 ? '#8f6c42' : '#85643c';
+        g.fillRect(c * T, r * T, T, T);
+        // Камешки/пыль на тропе (детерминированно по hash)
+        for (let i = 0; i < 4; i++) {
+          const px = c * T + 4 + Utils.hash(c, r, 40 + i) * (T - 8);
+          const py = r * T + 4 + Utils.hash(c, r, 50 + i) * (T - 8);
+          g.fillStyle = i % 2 === 0 ? 'rgba(60,42,22,0.35)' : 'rgba(220,190,140,0.35)';
+          g.beginPath(); g.arc(px, py, 1 + Utils.hash(c, r, 60 + i) * 1.6, 0, CONFIG.TAU); g.fill();
+        }
+      }
+    }
+    // Граница между тропой и внутренним полем
+    g.strokeStyle = 'rgba(35,60,25,0.6)';
+    g.lineWidth = Math.max(2, T * 0.07);
+    g.strokeRect(T + 1, T + 1, (CONFIG.COLS - 2) * T - 2, (CONFIG.ROWS - 2) * T - 2);
+
     // 3. Травинки и цветочки (детерминированно по hash — картинка не «мигает»)
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
         const isTree = CONFIG.TREE_TILES.some(t => t[0] === c && t[1] === r);
-        if (isTree) continue;
+        if (isTree || Utils.isPerimeter(c, r)) continue;
         const n = 3 + Math.floor(Utils.hash(c, r, 1) * 3);
         for (let i = 0; i < n; i++) {
           const hx = Utils.hash(c, r, 10 + i), hy = Utils.hash(c, r, 20 + i);
@@ -2846,9 +2974,16 @@ const Render = (() => {
   }
 
   function drawTree(g) {
-    // ВАЖНО: позиция дупла здесь должна совпадать с GameState.holePx (точка спавна
-    // гусениц = центр тайла дупла со смещением). Поэтому дерево не сдвигаем —
-    // иначе гусеницы будут вылезать «мимо» дупла.
+    // Дерево рисуется в «дизайн-пространстве» 128×128 (тайл 64) и масштабируется
+    // под текущий размер тайла — фигурка уменьшилась вместе с полем (48/64).
+    // ВАЖНО: позиция дупла в этом пространстве должна совпадать с GameState.holePx
+    // (точка спавна гусениц), поэтому внутри — относительные координаты от левого
+    // верхнего тайла дерева (hx/hy ниже считаются от него).
+    const treeMinC = Math.min(...CONFIG.TREE_TILES.map(t => t[0]));
+    const treeMinR = Math.min(...CONFIG.TREE_TILES.map(t => t[1]));
+    g.save();
+    g.translate(treeMinC * T, treeMinR * T);
+    g.scale(T / 64, T / 64);
     // Тень под кроной
     g.fillStyle = 'rgba(20,45,15,0.28)';
     g.beginPath(); g.ellipse(78, 118, 86, 36, 0, 0, CONFIG.TAU); g.fill();
@@ -2940,6 +3075,7 @@ const Render = (() => {
       g.fillStyle = '#d9932f'; g.beginPath(); g.arc(x, y, 4, 0, CONFIG.TAU); g.fill();
       g.fillStyle = '#7a4a1e'; g.beginPath(); g.ellipse(x, y - 4, 4, 2.2, 0, 0, CONFIG.TAU); g.fill();
     }
+    g.restore();
   }
 
   function drawMushroom(g, x, y, s) {
@@ -2989,7 +3125,7 @@ const Render = (() => {
     for (let r = 0; r < CONFIG.ROWS; r++) {
       for (let c = 0; c < CONFIG.COLS; c++) {
         const t = game.grid[r * CONFIG.COLS + c];
-        if (t.type === TILE.TREE || t.type === TILE.EMPTY) continue;
+        if (t.type === TILE.TREE || t.type === TILE.EMPTY || t.type === TILE.PERIMETER) continue;
         if (t.type === TILE.PUMPKIN) drawPumpkinTile(c, r, t, game.time);
         else if (t.type === TILE.SCARECROW) drawScarecrow(c, r, t, game.time);
         else if (t.type === TILE.TRAP) drawTrap(c, r, t, game.time);
@@ -3227,11 +3363,11 @@ const Render = (() => {
     const prog = Utils.clamp(tile.grow / need, 0, 1);
     ctx.save();
     ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, CONFIG.TAU); ctx.stroke();
+    ctx.lineWidth = Math.max(2, T * 0.06);
+    ctx.beginPath(); ctx.arc(x, y, T * 0.14, 0, CONFIG.TAU); ctx.stroke();
     ctx.strokeStyle = stage >= 2 ? '#ffd54a' : '#c8ef7a';
     ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(x, y, 9, -Math.PI / 2, -Math.PI / 2 + CONFIG.TAU * prog); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, T * 0.14, -Math.PI / 2, -Math.PI / 2 + CONFIG.TAU * prog); ctx.stroke();
     ctx.restore();
   }
 
@@ -3244,29 +3380,31 @@ const Render = (() => {
     const hit = tile.anim > 0 ? tile.anim / 0.35 : 0; // 1 → 0 при «пугании» (без урона)
     ctx.save();
     ctx.translate(p.x, p.y + T * 0.34);
+    ctx.scale(T / 64, T / 64); // фигурка рисуется в дизайн-тайлах 64 и уменьшена вместе с полем
+    const TT = 64;
     // Тень
     ctx.fillStyle = 'rgba(20,40,10,0.25)';
-    ctx.beginPath(); ctx.ellipse(0, 2, T * 0.26, T * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 2, TT * 0.26, TT * 0.09, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.rotate(sway);
     const s = 1 + hit * 0.12;
 
     // Столб
     ctx.fillStyle = COL.wood;
-    ctx.fillRect(-4, -T * 0.72, 8, T * 0.74);
+    ctx.fillRect(-4, -TT * 0.72, 8, TT * 0.74);
     ctx.fillStyle = COL.woodDark;
-    ctx.fillRect(2, -T * 0.72, 3, T * 0.74);
+    ctx.fillRect(2, -TT * 0.72, 3, TT * 0.74);
 
     // Перекладина
     ctx.fillStyle = COL.wood;
-    ctx.fillRect(-T * 0.30, -T * 0.50, T * 0.60, 7);
+    ctx.fillRect(-TT * 0.30, -TT * 0.50, TT * 0.60, 7);
 
     // Рукава-солома
     ctx.strokeStyle = '#e3c25a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     for (const dir of [-1, 1]) {
       for (let i = -1; i <= 1; i++) {
         ctx.beginPath();
-        ctx.moveTo(dir * (T * 0.29), -T * 0.47 + 3);
-        ctx.lineTo(dir * (T * 0.40), -T * 0.47 + 3 + i * 5 + Math.sin(time * 5 + i) * 1.5);
+        ctx.moveTo(dir * (TT * 0.29), -TT * 0.47 + 3);
+        ctx.lineTo(dir * (TT * 0.40), -TT * 0.47 + 3 + i * 5 + Math.sin(time * 5 + i) * 1.5);
         ctx.stroke();
       }
     }
@@ -3274,49 +3412,49 @@ const Render = (() => {
     // Куртка (мешковина)
     ctx.fillStyle = '#5b7fb5';
     ctx.beginPath();
-    ctx.moveTo(-T * 0.18, -T * 0.52);
-    ctx.lineTo(T * 0.18, -T * 0.52);
-    ctx.lineTo(T * 0.21, -T * 0.22);
-    ctx.lineTo(-T * 0.21, -T * 0.22);
+    ctx.moveTo(-TT * 0.18, -TT * 0.52);
+    ctx.lineTo(TT * 0.18, -TT * 0.52);
+    ctx.lineTo(TT * 0.21, -TT * 0.22);
+    ctx.lineTo(-TT * 0.21, -TT * 0.22);
     ctx.closePath(); ctx.fill();
     // заплатка
     ctx.fillStyle = '#c98a4b';
-    ctx.fillRect(-T * 0.13, -T * 0.40, T * 0.11, T * 0.09);
+    ctx.fillRect(-TT * 0.13, -TT * 0.40, TT * 0.11, TT * 0.09);
     // пуговицы
     ctx.fillStyle = '#f5e6b8';
-    ctx.beginPath(); ctx.arc(0, -T * 0.42, 2.2, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(0, -T * 0.32, 2.2, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.42, 2.2, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.32, 2.2, 0, CONFIG.TAU); ctx.fill();
 
     // Голова
     ctx.fillStyle = '#e8c98f';
-    ctx.beginPath(); ctx.arc(0, -T * 0.64, T * 0.155 * s, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.64, TT * 0.155 * s, 0, CONFIG.TAU); ctx.fill();
     // Глаза-крестики / точки
     ctx.fillStyle = COL.ink;
-    ctx.beginPath(); ctx.arc(-5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(5, -T * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-5, -TT * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, -TT * 0.66, 2.1, 0, CONFIG.TAU); ctx.fill();
     // Улыбка
     ctx.strokeStyle = COL.ink; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(0, -T * 0.62, 5.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -TT * 0.62, 5.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
     // Румянец
     ctx.fillStyle = 'rgba(220,90,70,0.35)';
-    ctx.beginPath(); ctx.arc(-9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(9, -T * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(-9, -TT * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(9, -TT * 0.60, 3, 0, CONFIG.TAU); ctx.fill();
 
     // Шляпа
     ctx.fillStyle = '#7b5a2c';
-    ctx.beginPath(); ctx.ellipse(0, -T * 0.76, T * 0.24, T * 0.065, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -TT * 0.76, TT * 0.24, TT * 0.065, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = '#8f6a36';
     ctx.beginPath();
-    ctx.moveTo(-T * 0.13, -T * 0.77);
-    ctx.quadraticCurveTo(-T * 0.11, -T * 0.99, 0, -T * 0.97);
-    ctx.quadraticCurveTo(T * 0.11, -T * 0.99, T * 0.13, -T * 0.77);
+    ctx.moveTo(-TT * 0.13, -TT * 0.77);
+    ctx.quadraticCurveTo(-TT * 0.11, -TT * 0.99, 0, -TT * 0.97);
+    ctx.quadraticCurveTo(TT * 0.11, -TT * 0.99, TT * 0.13, -TT * 0.77);
     ctx.closePath(); ctx.fill();
     // Лента на шляпе — цвет/количество полосок по уровню
     const lvl = tile.level || 1;
     ctx.fillStyle = lvl >= 4 ? '#e94f37' : lvl === 3 ? '#d98a2b' : lvl === 2 ? '#4f9ad9' : '#c9b37a';
-    ctx.fillRect(-T * 0.128, -T * 0.84, T * 0.256, 5);
+    ctx.fillRect(-TT * 0.128, -TT * 0.84, TT * 0.256, 5);
     // Звёздочки уровня над шляпой
-    drawLevelStars(p.x, p.y - T * 0.52 - T * 0.34, lvl, CONFIG.SCARECROW.maxLevel);
+    drawLevelStars(0, -TT * 1.20, lvl, CONFIG.SCARECROW.maxLevel); // локально над шляпой (раньше были мировые координаты под translate — звёздочки уезжали за поле)
 
     ctx.restore();
 
@@ -3353,20 +3491,22 @@ const Render = (() => {
     const snap = tile.anim > 0 ? Math.sin((1 - tile.anim / 0.45) * Math.PI) : 0; // 0→1→0 при срабатывании
     ctx.save();
     ctx.translate(p.x, p.y);
+    ctx.scale(T / 64, T / 64); // фигурка рисуется в дизайн-тайлах 64 и уменьшена вместе с полем
+    const TT = 64;
 
     // Земляная ямка
     ctx.fillStyle = 'rgba(70,50,30,0.45)';
-    ctx.beginPath(); ctx.ellipse(0, T * 0.14, T * 0.42, T * 0.22, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.14, TT * 0.42, TT * 0.22, 0, 0, CONFIG.TAU); ctx.fill();
 
     // Деревянное основание (круг)
     ctx.fillStyle = COL.woodDark;
-    ctx.beginPath(); ctx.ellipse(0, T * 0.12, T * 0.38, T * 0.19, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.12, TT * 0.38, TT * 0.19, 0, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = COL.wood;
-    ctx.beginPath(); ctx.ellipse(0, T * 0.08, T * 0.36, T * 0.17, 0, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, TT * 0.08, TT * 0.36, TT * 0.17, 0, 0, CONFIG.TAU); ctx.fill();
     // доски
     ctx.strokeStyle = 'rgba(50,30,10,0.4)'; ctx.lineWidth = 1.5;
     for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(i * T * 0.18, T * 0.08 - T * 0.15); ctx.lineTo(i * T * 0.18, T * 0.08 + T * 0.15); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(i * TT * 0.18, TT * 0.08 - TT * 0.15); ctx.lineTo(i * TT * 0.18, TT * 0.08 + TT * 0.15); ctx.stroke();
     }
 
     // Челюсти: 2 дуги с зубьями. При взводе раскрыты, при срабатывании схлопываются.
@@ -3374,13 +3514,13 @@ const Render = (() => {
     const half = (openAngle * (1 - snap * 0.85)) * 0.9;
     for (const side of [-1, 1]) {
       ctx.save();
-      ctx.translate(0, T * 0.06);
+      ctx.translate(0, TT * 0.06);
       ctx.rotate(side * half);
       // Дуга челюсти
       ctx.strokeStyle = armed ? COL.metal : '#7c848e';
       ctx.lineWidth = 5;
       ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(0, 0, T * 0.28, side > 0 ? -Math.PI * 0.85 : Math.PI * 0.15, side > 0 ? -Math.PI * 0.15 : Math.PI * 0.85, side < 0);
+      ctx.beginPath(); ctx.arc(0, 0, TT * 0.28, side > 0 ? -Math.PI * 0.85 : Math.PI * 0.15, side > 0 ? -Math.PI * 0.15 : Math.PI * 0.85, side < 0);
       ctx.stroke();
       // Зубья
       ctx.fillStyle = armed ? COL.metalLight : '#a7aeb6';
@@ -3389,7 +3529,7 @@ const Render = (() => {
         // Позиция на дуге — проще через параметр
         const ang = side > 0 ? (-Math.PI * 0.8 + (i / 4) * Math.PI * 0.6) : (Math.PI * 0.2 + (i / 4) * Math.PI * 0.6);
         void a;
-        const bx = Math.cos(ang) * T * 0.28, by = Math.sin(ang) * T * 0.28;
+        const bx = Math.cos(ang) * TT * 0.28, by = Math.sin(ang) * TT * 0.28;
         ctx.beginPath();
         ctx.moveTo(bx - 3, by - 3);
         ctx.lineTo(bx + Math.cos(ang) * 9, by + Math.sin(ang) * 9);
@@ -3401,12 +3541,12 @@ const Render = (() => {
 
     // Пружина в центре
     ctx.fillStyle = armed ? '#8a949f' : '#5e666f';
-    ctx.beginPath(); ctx.arc(0, T * 0.08, 6, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, TT * 0.08, 6, 0, CONFIG.TAU); ctx.fill();
     ctx.fillStyle = armed ? '#ffd54a' : '#6b4a1e';
-    ctx.beginPath(); ctx.arc(0, T * 0.08, 2.6, 0, CONFIG.TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, TT * 0.08, 2.6, 0, CONFIG.TAU); ctx.fill();
 
     // Звёздочки уровня
-    drawLevelStars(0, -T * 0.40, tile.level || 1, CONFIG.TRAP.maxLevel);
+    drawLevelStars(0, -TT * 0.40, tile.level || 1, CONFIG.TRAP.maxLevel);
 
     ctx.restore();
 
@@ -3594,8 +3734,8 @@ const Render = (() => {
 
     // Полоска HP (если повреждена или жирная)
     if (cat.hp < cat.maxHp || cat.fat) {
-      const bw = Math.max(28, r * 3.2), bh = 5;
-      const bx = cat.x - bw / 2, by = cat.y - hr - 16;
+      const bw = Math.max(20, r * 3.2), bh = 5;
+      const bx = cat.x - bw / 2, by = cat.y - hr - hr * 1.1;
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
       roundRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, 3); ctx.fill();
       const frac = Utils.clamp(cat.hp / cat.maxHp, 0, 1);
@@ -3608,7 +3748,7 @@ const Render = (() => {
       for (let i = 0; i < 3; i++) {
         const a = time * 5 + i * (CONFIG.TAU / 3);
         ctx.fillStyle = '#ffe066';
-        star(ctx, head.x + Math.cos(a) * 15, head.y - hr - 12 + Math.sin(a) * 4, 4.5, 1.8, 4);
+        star(ctx, head.x + Math.cos(a) * hr * 1.7, head.y - hr - hr * 0.9 + Math.sin(a) * 4, 4.5, 1.8, 4);
         ctx.fill();
       }
     }
@@ -3676,6 +3816,14 @@ const Render = (() => {
     // Для пугала: в режиме выбора показываем запретную зону вокруг дерева
     // (тайлы, где пугало ставить нельзя — красная штриховка).
     if (ui.selectedBuild === 'scarecrow') {
+      // Быстрая локальная проверка «можно ли сюда пугало» без canPlace(): слот обороны,
+      // пустой тайл внутреннего поля и достаточная дистанция от дерева. (Полный canPlace
+      // с BFS по всем тайлам каждый кадр был бы слишком дорог.)
+      const canPlaceScarecrowHere = (cc, rr) => {
+        const tt = game.tileAt(cc, rr);
+        return !!tt && tt.type === TILE.EMPTY && canPlaceDefenseHere(cc, rr) &&
+          CONFIG.DEFENSE_SLOTS.some(s => s[0] === cc && s[1] === rr);
+      };
       ctx.save();
       ctx.fillStyle = 'rgba(255,80,60,0.13)';
       for (let rr = 0; rr < CONFIG.ROWS; rr++) {
